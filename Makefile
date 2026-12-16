@@ -24,3 +24,12 @@ build:
 
 demo-single: build
 	python3 scripts/single.py
+
+.PHONY: smoke-cluster compose
+smoke-cluster: build
+	python3 scripts/nodes.py
+
+compose:
+	CGO_ENABLED=0 go build -o bin/ ./cmd/...
+	docker compose build a
+	docker compose up -d --no-build

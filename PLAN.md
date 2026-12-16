@@ -57,10 +57,10 @@ For the first coding session, use these checks in order against one fresh store.
 
 ### Run three replicas
 
-- [ ] **4.1** Wrap the M1 state machine in a [Raft FSM](https://pkg.go.dev/github.com/hashicorp/raft#FSM). Encode versioned commands and return typed results. Implement snapshot and restore for the map. Reject unknown command formats. Standalone WAL code stays outside this path.
-- [ ] **4.2** Start three local processes with stable IDs, independent durable stores and separate peer and client ports. Bootstrap a new cluster once from one designated node with the full voter list. Reopen existing state on restart.
-- [ ] **4.3** Route reads and mutations through the leader's replicated command path. Evaluate CAS when the command applies. Bound outstanding requests and distinguish a pre-submission redirect from a proposal whose outcome is unknown.
-- [ ] **4.4** Add local status, leader discovery, structured logs and a test controller that polls for conditions with deadlines. Capture node logs on failure. Provide a Compose topology for manual experiments.
+- [x] **4.1** Wrap the M1 state machine in a [Raft FSM](https://pkg.go.dev/github.com/hashicorp/raft#FSM). Encode versioned commands and return typed results. Implement snapshot and restore for the map. Reject unknown command formats. Standalone WAL code stays outside this path.
+- [x] **4.2** Start three local processes with stable IDs, independent durable stores and separate peer and client ports. Bootstrap a new cluster once from one designated node with the full voter list. Reopen existing state on restart.
+- [x] **4.3** Route reads and mutations through the leader's replicated command path. Evaluate CAS when the command applies. Bound outstanding requests and distinguish a pre-submission redirect from a proposal whose outcome is unknown.
+- [x] **4.4** Add local status, leader discovery, structured logs and a test controller that polls for conditions with deadlines. Capture node logs on failure. Provide a Compose topology for manual experiments.
 
 **Pass when** the CLI works from any seed address in a healthy cluster, a replacement leader serves a confirmed value after the original leader stops, and one remaining voter cannot acknowledge new writes or serve successful data reads in isolation.
 

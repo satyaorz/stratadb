@@ -62,3 +62,19 @@ The first usable release is a **standalone database after M3**. The **portfolio 
 ## How to start
 
 Read the [operation rules](docs/design.md#operations) and try the [first exercise](PLAN.md#m1). Keep each AI-assisted change small enough to trace from a test through the implementation and back. The [design notes](docs/design.md) explain what StrataDB owns, what Raft provides and which failures the tests cover.
+
+## Run three nodes
+
+`make smoke-cluster` starts three compiled servers on temporary loopback ports, writes through each seed, kills the leader and checks the remaining single voter after another failure. It cleans up its own processes and temporary data.
+
+For a persistent, isolated lab, use Docker Compose. Client and peer ports stay inside the Compose network.
+
+```sh
+make compose
+docker compose exec a /strata -addr a:7400,b:7400,c:7400 cluster status
+docker compose exec b /strata -addr b:7400 set deploy/api v41
+docker compose exec c /strata -addr c:7400 get deploy/api
+docker compose down
+```
+
+Keep all three named volumes across restarts. Only node a bootstraps on an empty directory. Losing its volume while other replicas still have state requires operator recovery. Live reconfiguration is outside this lab's scope.

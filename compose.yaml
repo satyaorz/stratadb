@@ -1,0 +1,21 @@
+x-node: &node
+  image: stratadb-local
+  build: .
+  entrypoint: ["/stratad", "-data", "/data", "-addr", "0.0.0.0:7400", "-peers", "a=a:7400@a:7500,b=b:7400@b:7500,c=c:7400@c:7500"]
+services:
+  a:
+    <<: *node
+    command: ["-id", "a", "-bootstrap"]
+    volumes: ["a:/data"]
+  b:
+    <<: *node
+    command: ["-id", "b"]
+    volumes: ["b:/data"]
+  c:
+    <<: *node
+    command: ["-id", "c"]
+    volumes: ["c:/data"]
+volumes:
+  a:
+  b:
+  c:
