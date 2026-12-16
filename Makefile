@@ -46,3 +46,10 @@ test-faults: lab
 	python3 scripts/nodes.py
 	SEED=17 python3 scripts/demo.py
 	SEED=92 python3 scripts/demo.py
+
+.PHONY: bench bench-full
+bench: build
+	python3 scripts/bench.py
+
+bench-full: build
+	python3 scripts/bench.py --full
