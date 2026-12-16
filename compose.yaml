@@ -6,16 +6,16 @@ services:
   a:
     <<: *node
     command: ["-id", "a", "-bootstrap"]
-    volumes: ["a:/data"]
+    volumes: ["node-a:/data"]
   b:
     <<: *node
     command: ["-id", "b"]
-    volumes: ["b:/data"]
+    volumes: ["node-b:/data"]
   c:
     <<: *node
     command: ["-id", "c"]
-    volumes: ["c:/data"]
+    volumes: ["node-c:/data"]
 volumes:
-  a:
-  b:
-  c:
+  node-a:
+  node-b:
+  node-c:
