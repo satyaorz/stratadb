@@ -18,7 +18,8 @@ def wait_for(probe, timeout=10):
 
 
 class Group:
-    def __init__(self, root, count=3):
+    def __init__(self, root, count=3, binary='bin/stratad'):
+        self.binary = binary
         self.root = pathlib.Path(root)
         with contextlib.ExitStack() as stack:
             def address():
@@ -32,7 +33,7 @@ class Group:
         self.seeds = ",".join(self.rpc)
 
     def start(self, i):
-        args = ["bin/stratad", "-addr", self.rpc[i], "-data", str(self.root / str(i))]
+        args = [self.binary, "-addr", self.rpc[i], "-data", str(self.root / str(i))]
         if len(self.rpc) > 1:
             args.extend(["-id", f"n{i}", "-peers", self.peers])
             if i == 0:

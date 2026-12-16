@@ -131,7 +131,16 @@ func (c *Client) call(ctx context.Context, write bool, send func(context.Context
 			case "Leader", "Standalone":
 				target = seed
 			default:
-				target = info.Leader
+				// A follower may still be advertising the old leader. Check
+				// the hint before attaching a mutation to that connection.
+				if info.Leader != "" {
+					probe, cancel := context.WithTimeout(ctx, 350*time.Millisecond)
+					hint, err := c.Status(probe, info.Leader)
+					cancel()
+					if err == nil && hint.Role == "Leader" {
+						target = info.Leader
+					}
+				}
 			}
 			if target == "" {
 				continue

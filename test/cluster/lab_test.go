@@ -19,6 +19,8 @@ import (
 )
 
 type member struct {
+	link    *gate
+	backend *lostReply
 	config  cluster.Config
 	address string
 	peer    string
@@ -81,12 +83,15 @@ func newLab(t *testing.T) *lab {
 }
 
 func (l *lab) start(m *member) {
+	m.link = &gate{Listener: listen(l.t, m.peer)}
+	m.config.Stream = m.link
 	n, err := cluster.Open(m.config)
 	if err != nil {
 		l.t.Fatal(err)
 	}
 	m.node = n
-	m.srv = server.New(n, n.Info)
+	m.backend = &lostReply{Node: n}
+	m.srv = server.New(m.backend, n.Info)
 	ls := listen(l.t, m.address)
 	go m.srv.Serve(ls)
 }

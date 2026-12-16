@@ -82,8 +82,8 @@ For the first coding session, use these checks in order against one fresh store.
 
 ### Make failures reproducible
 
-- [ ] **6.1** Record invocation and return times in one controller, with operation IDs, seed, inputs, outputs, leader changes and errors. Use disposable data directories. Implement process termination and controllable peer links that can isolate a node while its client port remains reachable.
-- [ ] **6.2** Automate the following scenarios. Start with one seed, then repeat with different timings. Keep the failing seed and a timeline whenever an assertion fails.
+- [x] **6.1** Record invocation and return times in one controller, with operation IDs, seed, inputs, outputs, leader changes and errors. Use disposable data directories. Implement process termination and controllable peer links that can isolate a node while its client port remains reachable.
+- [x] **6.2** Automate the following scenarios. Start with one seed, then repeat with different timings. Keep the failing seed and a timeline whenever an assertion fails.
 
 | Experiment | Required observation |
 | --- | --- |
@@ -94,9 +94,9 @@ For the first coding session, use these checks in order against one fresh store.
 | Drop the response after commit | The client reports an unknown outcome. The harness observes the change once and no automatic replay. |
 | Heal all links and restart the stopped nodes | A final marker and matching state digests demonstrate convergence. |
 
-- [ ] **6.3** Write a small, independent sequential model and check short concurrent histories with [Porcupine](https://github.com/anishathalye/porcupine). Include the global revision in the model, so operations on different keys can interact. Feed it a deliberately stale read to verify the checker catches it.
-- [ ] **6.4** For the first checker runs, use complete histories. Preserve uncertain operations in fault traces and report those traces separately until the model supports pending operations. Never count a checker timeout or inconclusive trace as a pass.
-- [ ] **6.5** Package the [two-minute demo](README.md#the-two-minute-demo) as `make demo`. Print the winning revision, failure timeline, acknowledged and uncertain counts, verification results and artifact path. Exit nonzero on violated assertions.
+- [x] **6.3** Write a small, independent sequential model and check short concurrent histories with [Porcupine](https://github.com/anishathalye/porcupine). Include the global revision in the model, so operations on different keys can interact. Feed it a deliberately stale read to verify the checker catches it.
+- [x] **6.4** For the first checker runs, use complete histories. Preserve uncertain operations in fault traces and report those traces separately until the model supports pending operations. Never count a checker timeout or inconclusive trace as a pass.
+- [x] **6.5** Package the [two-minute demo](README.md#the-two-minute-demo) as `make demo`. Print the winning revision, failure timeline, acknowledged and uncertain counts, verification results and artifact path. Exit nonzero on violated assertions.
 
 **Pass when** a fresh checkout can run the demo and `make test-faults` repeatedly. Include successful and deliberately invalid example histories in the test suite. Passing finite histories is evidence about those runs, with no general proof of correctness.
 

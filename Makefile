@@ -33,3 +33,16 @@ compose:
 	CGO_ENABLED=0 go build -o bin/ ./cmd/...
 	docker compose build a
 	docker compose up -d --no-build
+
+.PHONY: demo test-faults lab
+lab: build
+	go build -tags lab -o bin/stratad-lab ./cmd/stratad
+
+demo: lab
+	python3 scripts/demo.py
+
+test-faults: lab
+	go test -race -count=2 ./test/cluster
+	python3 scripts/nodes.py
+	SEED=17 python3 scripts/demo.py
+	SEED=92 python3 scripts/demo.py

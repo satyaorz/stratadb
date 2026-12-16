@@ -15,6 +15,8 @@ import (
 	"github.com/satyaorz/stratadb/internal/standalone"
 )
 
+var attachLab func(*cluster.Node, string) func()
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("stratad stopped", "error", err)
@@ -47,6 +49,9 @@ func run() error {
 			return err
 		}
 		db, info = node, node.Info
+		if attachLab != nil {
+			defer attachLab(node, *dir)()
+		}
 	} else {
 		db, err = standalone.Open(*dir)
 		if err != nil {
