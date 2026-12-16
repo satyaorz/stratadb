@@ -11,3 +11,16 @@ check:
 	go mod verify
 	go vet ./...
 	$(MAKE) test
+
+.PHONY: generate build demo-single
+
+generate:
+	GOBIN=$(CURDIR)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
+	GOBIN=$(CURDIR)/bin go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.1
+	PATH="$(CURDIR)/bin:$$PATH" protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. api/strata/v1/strata.proto
+
+build:
+	go build -o bin/ ./cmd/...
+
+demo-single: build
+	python3 scripts/single.py

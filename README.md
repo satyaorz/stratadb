@@ -1,10 +1,25 @@
 # StrataDB
 
-**A replicated key-value database in Go for small, frequently updated configuration records.** Planning stage. The examples below describe the intended interface.
+**A replicated key-value database in Go for small, frequently updated configuration records.** The standalone server and CLI are ready to try locally.
 
 Imagine two release bots both read `deploy/api = v41`. One wants to deploy `v42` and the other wants to roll back to `v40`. Both think they are updating the same version. Then the database leader crashes. Which update won, and how can a replacement leader tell?
 
 StrataDB will let a client say “change this value only if the revision I read is still current.” A three-node cluster will preserve that decision across a leader failure. The main deliverable is a repeatable experiment that tests both promises.
+
+## Quickstart
+
+On Linux, use Go 1.26 or later, Make and Python 3. Generated Protobuf bindings are checked in. Run these commands inside the repository.
+
+```sh
+make check         # formatting, module checks, vet and race tests
+make demo-single   # two CLI writers and a restart, using disposable storage
+make build
+bin/stratad -data data -addr 127.0.0.1:7400
+```
+
+In a second terminal, run `bin/strata set deploy/api v41` then `bin/strata get deploy/api`. Stop the server with Ctrl+C. To regenerate RPC bindings, install protoc and run `make generate` with the pinned Go plugins.
+
+Use a dedicated local directory. The standalone WAL grows with every mutation attempt, including failed conditional writes. Keep experiments small. RPCs are plaintext and unauthenticated. Use only trusted local addresses.
 
 ## The two-minute demo
 
@@ -14,7 +29,7 @@ StrataDB will let a client say “change this value only if the revision I read 
 4. Read the winning deployment and check every acknowledged background write. Report requests with unknown outcomes separately.
 5. Restart the old leader, wait for it to catch up and compare the three replicas at the same point in the log.
 
-Planned CLI, starting with an empty database and showing one possible ordering of concurrent requests.
+CLI example with bin/ on PATH, starting with an empty database and showing one possible ordering of concurrent requests.
 
 ```console
 $ strata set deploy/api v41

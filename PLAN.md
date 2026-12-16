@@ -45,9 +45,9 @@ For the first coding session, use these checks in order against one fresh store.
 
 ### Release a usable single-node server
 
-- [ ] **3.1** Define the [five RPCs](docs/design.md#operations) in Protobuf. Pin the Go generators and document regeneration. Add a server with bounded messages, cancellation, graceful shutdown and clear validation errors.
-- [ ] **3.2** Build the Go client and CLI. Make CAS conflicts, missing keys, unreachable servers and uncertain write outcomes distinguishable. Support deadlines on every command.
-- [ ] **3.3** Run an end-to-end test against a real subprocess on an ephemeral loopback port. Exercise all commands, restart with the same directory and verify the previous state. Add the single-node quickstart to the README.
+- [x] **3.1** Define the [five RPCs](docs/design.md#operations) in Protobuf. Pin the Go generators and document regeneration. Add a server with bounded messages, cancellation, graceful shutdown and clear validation errors.
+- [x] **3.2** Build the Go client and CLI. Make CAS conflicts, missing keys, unreachable servers and uncertain write outcomes distinguishable. Support deadlines on every command.
+- [x] **3.3** Run an end-to-end test against a real subprocess on an ephemeral loopback port. Exercise all commands, restart with the same directory and verify the previous state. Add the single-node quickstart to the README.
 
 **Pass when** a fresh checkout can run `make demo-single` to start the server, race two clients, restart it and read the winner. Add a small Go benchmark for sequential loopback reads and synced writes. Save this early baseline before adding Raft.
 
