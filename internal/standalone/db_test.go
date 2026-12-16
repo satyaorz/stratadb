@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/satyaorz/stratadb/internal/kv"
 	"github.com/satyaorz/stratadb/internal/wal"
@@ -144,7 +145,7 @@ func TestCrash(t *testing.T) {
 	for _, phase := range []string{"before-sync", "before-reply", "after-reply"} {
 		t.Run(phase, func(t *testing.T) {
 			dir := t.TempDir()
-			ctx, cancel := context.WithCancel(t.Context())
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCrash$")
 			cmd.Env = append(os.Environ(), "STRATA_TEST_DIR="+dir, "STRATA_TEST_PHASE="+phase)
@@ -167,7 +168,11 @@ func TestCrash(t *testing.T) {
 				t.Fatal(err)
 			}
 			_ = cmd.Wait()
-			if sc.Text() != "kill" || len(ack) != 1 && phase != "after-reply" || phase == "after-reply" && len(ack) != 2 {
+			want := 1
+			if phase == "after-reply" {
+				want = 2
+			}
+			if sc.Text() != "kill" || len(ack) != want {
 				t.Fatal(ack)
 			}
 			db := openDB(t, dir)

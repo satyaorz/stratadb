@@ -66,7 +66,15 @@ func TestRevisions(t *testing.T) {
 
 func TestLimits(t *testing.T) {
 	s := New()
-	for _, c := range []Command{{Op: Get}, {Op: Delete, Key: "\xff"}, {Op: CAS, Key: strings.Repeat("k", MaxKey+1)}, {Op: Put, Key: "k", Value: make([]byte, MaxValue+1)}, {Op: 99, Key: "k"}, {Op: Put, Key: "k", Expected: 3}, {Op: Get, Key: "k", Value: []byte("v")}} {
+	for _, c := range []Command{
+		{Op: Get},
+		{Op: Delete, Key: "\xff"},
+		{Op: CAS, Key: strings.Repeat("k", MaxKey+1)},
+		{Op: Put, Key: "k", Value: make([]byte, MaxValue+1)},
+		{Op: 99, Key: "k"},
+		{Op: Put, Key: "k", Expected: 3},
+		{Op: Get, Key: "k", Value: []byte("v")},
+	} {
 		if _, err := s.Apply(c); err == nil {
 			t.Errorf("accepted invalid op %d", c.Op)
 		}

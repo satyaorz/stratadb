@@ -154,7 +154,11 @@ func (n *Node) Close() error {
 func (n *Node) Info() *pb.Node {
 	_, leader := n.raft.LeaderWithID()
 	index, _ := strconv.ParseUint(n.raft.Stats()["last_snapshot_index"], 10, 64)
-	return &pb.Node{Id: n.id, Role: n.raft.State().String(), Leader: n.clients[leader], Term: n.raft.CurrentTerm(), CommitIndex: n.raft.CommitIndex(), AppliedIndex: n.raft.AppliedIndex(), SnapshotIndex: index}
+	return &pb.Node{
+		Id: n.id, Role: n.raft.State().String(), Leader: n.clients[leader],
+		Term: n.raft.CurrentTerm(), CommitIndex: n.raft.CommitIndex(),
+		AppliedIndex: n.raft.AppliedIndex(), SnapshotIndex: index,
+	}
 }
 
 // Snapshot forces a checkpoint for a local operator or test controller.
@@ -163,6 +167,9 @@ func (n *Node) StateView() kv.Snapshot { return n.state.Snapshot() }
 
 func (n *Node) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 	var zero kv.Result
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
 	body, err := kv.AppendCommand(nil, c)
 	if err != nil {
 		return zero, err

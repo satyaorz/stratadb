@@ -67,7 +67,11 @@ func main() {
 	for worker := range 16 {
 		wg.Go(func() {
 			for k := worker; k < len(keys); k += 16 {
-				if _, err := c.Put(ctx, keys[k], value); err != nil {
+				// Preload can queue behind other synced writes on slow filesystems.
+				load, cancel := context.WithTimeout(ctx, 30*time.Second)
+				_, err := c.Put(load, keys[k], value)
+				cancel()
+				if err != nil {
 					log.Fatalf("preload: %v", err)
 				}
 			}

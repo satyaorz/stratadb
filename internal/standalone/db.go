@@ -89,9 +89,11 @@ func (db *DB) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 func (db *DB) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	if db.failed == os.ErrClosed {
+	if db.dir == nil {
 		return nil
 	}
 	db.failed = os.ErrClosed
-	return errors.Join(db.log.Close(), db.dir.Close())
+	err := errors.Join(db.log.Close(), db.dir.Close())
+	db.dir = nil
+	return err
 }

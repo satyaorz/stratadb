@@ -10,12 +10,14 @@ import (
 	"time"
 
 	pb "github.com/satyaorz/stratadb/api/strata/v1"
+	"github.com/satyaorz/stratadb/internal/kv"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
 
+// ErrUnknown means that a mutation may have committed. Never blindly replay it.
 var ErrUnknown = errors.New("mutation outcome unknown")
 
 type Client struct {
@@ -77,35 +79,46 @@ func (c *Client) Status(ctx context.Context, address string) (*pb.Node, error) {
 }
 
 func (c *Client) Get(ctx context.Context, key string) (*pb.Result, error) {
-	return c.call(ctx, false, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
+	return c.call(ctx, kv.Command{Op: kv.Get, Key: key}, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
 		return rpc.Get(ctx, &pb.Key{Key: key})
 	})
 }
+
 func (c *Client) Put(ctx context.Context, key string, value []byte) (*pb.Result, error) {
-	return c.call(ctx, true, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
+	return c.call(ctx, kv.Command{Op: kv.Put, Key: key, Value: value}, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
 		return rpc.Put(ctx, &pb.PutRequest{Key: key, Value: value})
 	})
 }
+
 func (c *Client) Delete(ctx context.Context, key string) (*pb.Result, error) {
-	return c.call(ctx, true, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
+	return c.call(ctx, kv.Command{Op: kv.Delete, Key: key}, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
 		return rpc.Delete(ctx, &pb.Key{Key: key})
 	})
 }
+
 func (c *Client) CompareAndSwap(ctx context.Context, key string, expected uint64, value []byte) (*pb.Result, error) {
-	return c.call(ctx, true, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
+	return c.call(ctx, kv.Command{Op: kv.CAS, Key: key, Value: value}, func(ctx context.Context, rpc pb.DatabaseClient) (*pb.Result, error) {
 		return rpc.CompareAndSwap(ctx, &pb.CasRequest{Key: key, Expected: expected, Value: value})
 	})
 }
 
 // Check leadership before the first submission. Rediscover only on a read
 // failure or an explicit rejection that guarantees no proposal was made.
-func (c *Client) call(ctx context.Context, write bool, send func(context.Context, pb.DatabaseClient) (*pb.Result, error)) (*pb.Result, error) {
+func (c *Client) call(ctx context.Context, command kv.Command, send func(context.Context, pb.DatabaseClient) (*pb.Result, error)) (*pb.Result, error) {
+	// Reject invalid keys and oversized messages before encoding or discovery.
+	if err := command.Validate(); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 	}
 	c.mu.Lock()
+	if c.conns == nil {
+		c.mu.Unlock()
+		return nil, errors.New("client closed")
+	}
 	target := c.preferred
 	c.mu.Unlock()
 	for attempt := 0; ; attempt++ {
@@ -167,7 +180,7 @@ func (c *Client) call(ctx context.Context, write bool, send func(context.Context
 			return nil, err
 		case codes.FailedPrecondition: // follower rejected before submission
 		default:
-			if write {
+			if command.Op != kv.Get {
 				return nil, fmt.Errorf("%w: %w", ErrUnknown, err)
 			}
 			if status.Code(err) != codes.Unavailable {
