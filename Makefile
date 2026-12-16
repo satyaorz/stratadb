@@ -53,3 +53,7 @@ bench: build
 
 bench-full: build
 	python3 scripts/bench.py --full
+
+.PHONY: bench-disk
+bench-disk: build
+	python3 scripts/bench.py --disk-probe
