@@ -14,16 +14,18 @@ import (
 
 const headerSize = 12
 
-// Frame takes an encoded command. Big-endian header: magic/version, body
-// length, CRC32 of the first eight bytes. A CRC32 of the body follows it.
-func Frame(body []byte) []byte {
-	buf := make([]byte, headerSize+len(body)+4)
+// Frame reuses scratch when possible. The file format is big-endian:
+// magic/version, body length, header CRC32, command, command CRC32.
+func Frame(scratch []byte, c kv.Command) ([]byte, error) {
+	buf, err := kv.AppendCommand(append(scratch[:0], make([]byte, headerSize)...), c)
+	if err != nil {
+		return nil, err
+	}
+	body := buf[headerSize:]
 	copy(buf, "STW1")
 	binary.BigEndian.PutUint32(buf[4:], uint32(len(body)))
 	binary.BigEndian.PutUint32(buf[8:], crc32.ChecksumIEEE(buf[:8]))
-	copy(buf[headerSize:], body)
-	binary.BigEndian.PutUint32(buf[headerSize+len(body):], crc32.ChecksumIEEE(body))
-	return buf
+	return binary.BigEndian.AppendUint32(buf, crc32.ChecksumIEEE(body)), nil
 }
 
 func read(r io.Reader) (kv.Command, int, error) {
@@ -32,7 +34,7 @@ func read(r io.Reader) (kv.Command, int, error) {
 		return kv.Command{}, 0, err
 	}
 	n := binary.BigEndian.Uint32(head[4:])
-	if string(head[:4]) != "STW1" || binary.BigEndian.Uint32(head[8:]) != crc32.ChecksumIEEE(head[:8]) || n < 12 || n > kv.MaxCommand {
+	if string(head[:4]) != "STW1" || binary.BigEndian.Uint32(head[8:]) != crc32.ChecksumIEEE(head[:8]) || n < kv.MinCommand || n > kv.MaxCommand {
 		return kv.Command{}, 0, errors.New("invalid WAL header")
 	}
 	body := make([]byte, n+4)

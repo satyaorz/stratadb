@@ -163,7 +163,7 @@ func (n *Node) StateView() kv.Snapshot { return n.state.Snapshot() }
 
 func (n *Node) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 	var zero kv.Result
-	body, err := kv.Encode(c)
+	body, err := kv.AppendCommand(nil, c)
 	if err != nil {
 		return zero, err
 	}

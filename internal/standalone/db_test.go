@@ -64,8 +64,8 @@ func TestOwnershipAndReplay(t *testing.T) {
 }
 
 func TestTornTail(t *testing.T) {
-	b, _ := kv.Encode(kv.Command{Op: kv.Put, Key: "lost", Value: []byte("bytes")})
-	record := wal.Frame(b)
+	record, _ := wal.Frame(nil, kv.Command{Op: kv.Put, Key: "lost", Value: []byte("bytes")})
+
 	for cut := range len(record) {
 		path := t.TempDir()
 		db := openDB(t, path)

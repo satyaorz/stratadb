@@ -20,11 +20,12 @@ type logfile interface {
 }
 
 type DB struct {
-	mu     sync.RWMutex
-	dir    *os.File
-	log    logfile
-	store  *kv.Store
-	failed error
+	mu      sync.RWMutex
+	dir     *os.File
+	log     logfile
+	store   *kv.Store
+	failed  error
+	scratch []byte // owned by the serialized writer
 }
 
 func Open(path string) (*DB, error) {
@@ -65,11 +66,11 @@ func (db *DB) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 	if c.Op == kv.Get {
 		return db.store.Apply(c)
 	}
-	body, err := kv.Encode(c)
+	record, err := wal.Frame(db.scratch, c)
 	if err != nil {
 		return kv.Result{}, err
 	}
-	record := wal.Frame(body)
+	db.scratch = record
 	n, err := db.log.Write(record)
 	if err == nil && n != len(record) {
 		err = io.ErrShortWrite

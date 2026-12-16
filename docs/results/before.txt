@@ -1,0 +1,12 @@
+goos: linux
+goarch: amd64
+pkg: github.com/satyaorz/stratadb/internal/server
+cpu: 12th Gen Intel(R) Core(TM) i5-12450H
+BenchmarkLoopback/get-12         	    7158	    148313 ns/op	   11379 B/op	     168 allocs/op
+BenchmarkLoopback/get-12         	    8152	    160730 ns/op	   11438 B/op	     168 allocs/op
+BenchmarkLoopback/get-12         	    8600	    138956 ns/op	   11477 B/op	     168 allocs/op
+BenchmarkLoopback/put-12         	   10000	    146352 ns/op	   12084 B/op	     171 allocs/op
+BenchmarkLoopback/put-12         	    9534	    156171 ns/op	   12096 B/op	     171 allocs/op
+BenchmarkLoopback/put-12         	    8534	    167872 ns/op	   12127 B/op	     171 allocs/op
+PASS
+ok  	github.com/satyaorz/stratadb/internal/server	7.995s
