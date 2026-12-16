@@ -1,0 +1,10 @@
+{"version": 2, "width": 120, "height": 20, "title": "StrataDB leader failover"}
+[0.1374, "o", "Seed 41, timeline in artifacts/failover-41-1797428326316233670.jsonl\r\n"]
+[1.716, "o", "127.0.0.1:56813 id=n0 role=Leader leader=127.0.0.1:56813 term=2 committed=2 applied=2 snapshot=0\r\n"]
+[1.7161, "o", "127.0.0.1:59629 id=n1 role=Follower leader=127.0.0.1:56813 term=2 committed=2 applied=2 snapshot=0\r\n"]
+[1.7161, "o", "127.0.0.1:59175 id=n2 role=Follower leader=127.0.0.1:56813 term=2 committed=2 applied=2 snapshot=0\r\n"]
+[1.9497, "o", "Two clients raced. v42 won at revision 2.\r\n"]
+[2.0334, "o", "Killed n0 during the write stream.\r\n"]
+[5.1994, "o", "n2 elected. First post-kill write acknowledged after 2892.3 ms.\r\n"]
+[6.1093, "o", "Verified 11 acknowledged writes. Unknown outcomes 0, unavailable 6.\r\n"]
+[6.48, "o", "All three replicas agree at log index 30. SHA-256 52b22e53706678d2e076e90d3361f16dc719143f822dbe24c1b11de8729f8ac2\r\n"]

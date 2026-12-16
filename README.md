@@ -1,73 +1,79 @@
 # StrataDB
 
-**A replicated key-value database in Go for small, frequently updated configuration records.** The standalone server and CLI are ready to try locally.
+A small replicated key-value database in Go. Two deployment clients can race to update a version, one can win, and the cluster can preserve that decision through a leader crash.
 
-Imagine two release bots both read `deploy/api = v41`. One wants to deploy `v42` and the other wants to roll back to `v40`. Both think they are updating the same version. Then the database leader crashes. Which update won, and how can a replacement leader tell?
+[Code walkthrough](docs/walkthrough.md) · [Design](docs/design.md) · [Measurements](docs/benchmarks.md) · [Project checklist](PLAN.md)
 
-StrataDB will let a client say “change this value only if the revision I read is still current.” A three-node cluster will preserve that decision across a leader failure. The main deliverable is a repeatable experiment that tests both promises.
+## Try it locally
 
-## Quickstart
-
-On Linux, use Go 1.26 or later, Make and Python 3. Generated Protobuf bindings are checked in. Run these commands inside the repository.
+Use Linux, Go 1.26 or later, Make and Python 3. The demos start their own processes on loopback, use fresh temporary data directories and clean up after themselves. Generated Go bindings are included.
 
 ```sh
-make check         # formatting, module checks, vet and race tests
-make demo-single   # two CLI writers and a restart, using disposable storage
+make demo-single   # race two writers, restart, read the winner
+make demo          # kill the leader during writes and verify recovery
+make check         # formatting, module checks, Go vet and race tests
+```
+
+## The two-minute demo
+
+Run `SEED=17 make demo` to reproduce a workload. Election timing and which client wins can vary.
+
+1. Three servers elect a leader. Two clients use the same starting deployment revision and compete to replace it.
+2. The controller checks that exactly one update succeeded. It starts writing unique keys and kills the leader during the stream.
+3. It times the next successful write issued after the kill, then reads the winning deployment and every acknowledged key. A lost reply is reported separately because its write may have committed.
+4. The old leader restarts. After a final marker, the controller compares SHA-256 digests of the three replicas' state, including revisions.
+
+See the [recorded run](docs/results/failover.cast) with `asciinema play docs/results/failover.cast` or inspect its [request timeline](docs/results/failover-41.jsonl). The demo writes its timeline under `artifacts/`. Only the lab build supports the local signal used to export digests. The regular server exposes five RPCs.
+
+## Use the CLI
+
+```sh
 make build
 bin/stratad -data data -addr 127.0.0.1:7400
 ```
 
-In a second terminal, run `bin/strata set deploy/api v41` then `bin/strata get deploy/api`. Stop the server with Ctrl+C. To regenerate RPC bindings, install protoc and run `make generate` with the pinned Go plugins.
-
-Use a dedicated local directory. The standalone WAL grows with every mutation attempt, including failed conditional writes. Keep experiments small. RPCs are plaintext and unauthenticated. Use only trusted local addresses.
-
-## The two-minute demo
-
-1. Start three local processes with separate data directories. Show the leader, term and replication progress.
-2. Start two clients with the same expected revision. Observe one successful update and one conflict. Either client can win.
-3. Keep writing unique keys in the background. Kill the leader after a confirmed write. Show the interruption, the new leader and the first subsequent success.
-4. Read the winning deployment and check every acknowledged background write. Report requests with unknown outcomes separately.
-5. Restart the old leader, wait for it to catch up and compare the three replicas at the same point in the log.
-
-CLI example with bin/ on PATH, starting with an empty database and showing one possible ordering of concurrent requests.
+In another terminal, start with a fresh store.
 
 ```console
-$ strata set deploy/api v41
+$ bin/strata set deploy/api v41
 revision=1
-$ strata get deploy/api
+$ bin/strata get deploy/api
 value=v41 revision=1
-$ strata cas deploy/api --if-revision 1 --value v42
+$ bin/strata cas deploy/api --if-revision 1 --value v42
 applied=true revision=2
-$ strata cas deploy/api --if-revision 1 --value v40
+$ bin/strata cas deploy/api --if-revision 1 --value v40
 applied=false current_revision=2
-$ strata cluster status
+$ bin/strata del deploy/api
+deleted=true revision=3
 ```
 
-## Build order
+A missing read exits with code 2 and a CAS conflict exits with 3. Other errors exit with 1. Use `-timeout 5s` before a command to set its deadline. Stop the server with Ctrl+C and reuse the same directory to recover. Never retry an uncertain mutation blindly.
 
-| Milestone | What you can show when it works | Estimated hours |
-| --- | --- | ---: |
-| [M1 · Memory](PLAN.md#m1) | Two competing writers, one winner | 6–10 |
-| [M2 · Recovery](PLAN.md#m2) | Kill and restart a single process without losing confirmed writes | 12–18 |
-| [M3 · Client and server](PLAN.md#m3) | A Go client and CLI talking to a durable gRPC server | 8–12 |
-| [M4 · Replication](PLAN.md#m4) | Three processes agree on writes and elect a replacement leader | 16–24 |
-| [M5 · Snapshots](PLAN.md#m5) | An offline replica catches up after old log entries expire | 12–18 |
-| [M6 · Failure testing](PLAN.md#m6) | A repeatable failover demo and checked operation histories | 16–24 |
-| [M7 · Performance](PLAN.md#m7) | A reproducible benchmark report with latency and recovery data | 10–14 |
+## How commands run
 
-Budget **80–120 focused hours** for the first portfolio release, roughly 8–12 weeks at 10 hours per week. This estimate includes time to study the implementation. Re-estimate after M2 using your actual pace. The [storage engine extension](PLAN.md#storage-engine-extension) has its own budget.
+```text
+       CLI or Go client
+              |
+         gRPC service
+           /       \
+   standalone     three voters
+        |               |
+  append and sync    leader proposes to Raft
+  local command      majority commits
+        |               |
+        +-------+-------+
+                |
+       apply in order to
+       revisioned Go map
+```
 
-The first usable release is a **standalone database after M3**. The **portfolio release after M7** includes the cluster, tests, demo and performance report. Keep the workload small enough to fit in memory until the storage extension.
+The two modes share a state machine and command encoding. Standalone mode owns a checksummed write-ahead log. Cluster mode uses [HashiCorp Raft](https://github.com/hashicorp/raft) for consensus and [raft-boltdb](https://github.com/hashicorp/raft-boltdb) for persistent Raft state. Even reads go through the replicated log. This keeps the consistency model simple and increases read latency and log traffic.
 
-## How to start
+StrataDB implements the revision and CAS semantics, WAL format, snapshot codec, Raft adapter, client, CLI, test controller and benchmark driver. [Porcupine](https://github.com/anishathalye/porcupine) checks complete concurrent histories against an independent specification.
 
-Read the [operation rules](docs/design.md#operations) and try the [first exercise](PLAN.md#m1). Keep each AI-assisted change small enough to trace from a test through the implementation and back. The [design notes](docs/design.md) explain what StrataDB owns, what Raft provides and which failures the tests cover.
+## Run a persistent cluster
 
-## Run three nodes
-
-`make smoke-cluster` starts three compiled servers on temporary loopback ports, writes through each seed, kills the leader and checks the remaining single voter after another failure. It cleans up its own processes and temporary data.
-
-For a persistent, isolated lab, use Docker Compose. Client and peer ports stay inside the Compose network.
+Docker Compose is optional. The three containers communicate inside a private Compose network. Run the CLI there so the addresses returned by leader discovery resolve.
 
 ```sh
 make compose
@@ -77,4 +83,18 @@ docker compose exec c /strata -addr c:7400 get deploy/api
 docker compose down
 ```
 
-Keep all three named volumes across restarts. Only node a bootstraps on an empty directory. Losing its volume while other replicas still have state requires operator recovery. Live reconfiguration is outside this lab's scope.
+Keep all three named volumes across restarts. Only node a bootstraps an empty cluster. Losing its volume while other replicas still have state requires operator recovery. The fixed group can continue after one node fails. A sole remaining node cannot commit new commands.
+
+## Verification
+
+| Command | What it checks |
+| --- | --- |
+| `make smoke-cluster` | Requests through every seed, replacement leader and quorum loss |
+| `make test-faults` | Repeated partition, missed snapshot, response loss, history and process tests |
+| `make bench` | Short workload matrix on temporary storage |
+| `make bench-disk` | Small, synced workload on the project filesystem |
+| `make generate` | Regenerate RPC bindings using protoc and pinned Go plugins |
+
+## Scope
+
+Local development on trusted networks only. The service has no authentication or encryption. Use a dedicated directory per node. The keyspace and snapshot encoding must fit in memory. The standalone WAL grows until the directory is retired. The replicated log can be compacted after snapshots. Tests cover process crashes and simulated partitions on one host. Hardware failure, disk loss and cross-region operation are outside these experiments.
