@@ -20,9 +20,9 @@ For the first coding session, use these checks in order against one fresh store.
 | Change the input slice to `v42` without calling Put | A fresh read still returns `v41` at revision 2. |
 | Change the slice returned by Get, then read again | The stored bytes and revision are unchanged. |
 
-- [ ] **1.1** Initialize the Go module and build `internal/kv` using only the standard library. Implement `Put` and `Get` with a map and a mutex. Copy value bytes on input and output. Test missing keys, empty values, overwrites, size limits and caller mutation.
-- [ ] **1.2** Add `Delete` and `CompareAndSwap` using the [revision rules](docs/design.md#operations). Keep comparison and mutation inside one critical section. Test create-if-absent, stale revisions, deletion and recreation.
-- [ ] **1.3** Release 100 goroutines from a common start signal with the same expected revision. Assert one winner, 99 conflicts, one revision increment and a final value matching the winner. Add CI for formatting, vet and the race detector.
+- [x] **1.1** Initialize the Go module and build `internal/kv` using only the standard library. Implement `Put` and `Get` with a map and a mutex. Copy value bytes on input and output. Test missing keys, empty values, overwrites, size limits and caller mutation.
+- [x] **1.2** Add `Delete` and `CompareAndSwap` using the [revision rules](docs/design.md#operations). Keep comparison and mutation inside one critical section. Test create-if-absent, stale revisions, deletion and recreation.
+- [x] **1.3** Release 100 goroutines from a common start signal with the same expected revision. Assert one winner, 99 conflicts, one revision increment and a final value matching the winner. Add CI for formatting, vet and the race detector.
 
 **Pass when** `go vet ./...` and `go test -race -count=20 ./internal/kv` pass. The test must accept any winner and use no sleeps to influence scheduling.
 
