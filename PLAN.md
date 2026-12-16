@@ -70,9 +70,9 @@ For the first coding session, use these checks in order against one fresh store.
 
 ### Recover from a snapshot under load
 
-- [ ] **5.1** Verify the snapshot preserves values, per-key revisions and the global revision even when every key has been deleted. Run concurrent writes during snapshot persistence with the race detector enabled.
-- [ ] **5.2** Stop a follower, write enough data to snapshot and remove the log entries it missed, then restart it. Capture evidence that it installed a snapshot and applied later commands.
-- [ ] **5.3** Restart all three processes from their original directories. Check the last known values and perform a CAS based on a revision read before restart. Test invalid snapshots in an isolated restore test.
+- [x] **5.1** Verify the snapshot preserves values, per-key revisions and the global revision even when every key has been deleted. Run concurrent writes during snapshot persistence with the race detector enabled.
+- [x] **5.2** Stop a follower, write enough data to snapshot and remove the log entries it missed, then restart it. Capture evidence that it installed a snapshot and applied later commands.
+- [x] **5.3** Restart all three processes from their original directories. Check the last known values and perform a CAS based on a revision read before restart. Test invalid snapshots in an isolated restore test.
 
 **Pass when** all three replicas converge. Quiesce client traffic, apply a final marker command, then compare a deterministic digest of sorted keys, bytes, per-key revisions and the global revision at that marker. Expose the digest to the test harness only.
 
