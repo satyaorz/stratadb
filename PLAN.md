@@ -32,10 +32,10 @@ For the first coding session, use these checks in order against one fresh store.
 
 ### Recover a standalone database
 
-- [ ] **2.1** Write a short byte layout for one WAL record. Implement encoding, decoding, length validation and checksums. Fuzz the decoder with truncated and malformed inputs.
-- [ ] **2.2** Serialize writes, sync each mutation command before applying it, and replay the log on open. Lock the directory against a second writer. Reject a directory created in cluster mode.
-- [ ] **2.3** Test every byte cut in a final record. Recover the valid prefix, append another complete record and reopen again. A complete record with a bad checksum must produce a clear failure.
-- [ ] **2.4** Use a child process and a separate test controller. Kill the child before sync, after sync before reply, and after reply. Keep a controller-side record of acknowledged unique keys. Inject a sync error and assert the process stops serving writes.
+- [x] **2.1** Write a short byte layout for one WAL record. Implement encoding, decoding, length validation and checksums. Fuzz the decoder with truncated and malformed inputs.
+- [x] **2.2** Serialize writes, sync each mutation command before applying it, and replay the log on open. Lock the directory against a second writer. Reject a directory created in cluster mode.
+- [x] **2.3** Test every byte cut in a final record. Recover the valid prefix, append another complete record and reopen again. A complete record with a bad checksum must produce a clear failure.
+- [x] **2.4** Use a child process and a separate test controller. Kill the child before sync, after sync before reply, and after reply. Keep a controller-side record of acknowledged unique keys. Inject a sync error and assert the process stops serving writes.
 
 **Pass when** every acknowledged write survives restart, a deleted key stays deleted, and the next revision is correct. An unanswered write can be present. Show that possibility in a test.
 
