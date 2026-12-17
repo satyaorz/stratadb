@@ -31,6 +31,8 @@ The JSONL rows include the aggregate server CPU time, peak observed sum of resid
 
 ## Leader failures
 
+To audit the recorded outcomes, run `make verify-traces`. For an individual live run, pass the generated JSONL path to `python3 scripts/verify.py`. The script understands the demo’s fixed operation order and snapshot v1 format. A single missing revision and a single unknown write can identify a committed write whose reply was lost. If missing revisions have multiple possible explanations, verification stops with an error. The original client still counts the outcome as unknown.
+
 Run `SEED=17 make demo` to repeat one workload. Each request starts a CLI process. Elapsed time starts immediately before killing the leader and ends when the controller receives the first successful reply to a write issued after the kill. This includes client startup and leader discovery. Calls use a 450 ms deadline during the stream. The controller uses a new key on each attempt and never repeats an uncertain mutation. The tests use temporary storage.
 
 | Timeline | Recovery time | Confirmed keys verified | Unknown outcomes | Unavailable |

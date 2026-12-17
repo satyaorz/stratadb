@@ -1,8 +1,20 @@
 # StrataDB
 
+[![Go checks](https://github.com/satyaorz/stratadb/actions/workflows/ci.yml/badge.svg)](https://github.com/satyaorz/stratadb/actions/workflows/ci.yml)
+
 A small replicated key-value database in Go. Two deployment clients can race to update a version, one can win, and the cluster can preserve that decision through a leader crash.
 
 [Code walkthrough](docs/walkthrough.md) · [Design](docs/design.md) · [Measurements](docs/benchmarks.md) · [Project checklist](PLAN.md)
+
+## Check a failover in seconds
+
+Run the saved experiments through an independent verifier with Python 3.8+ and no servers or dependencies.
+
+```sh
+python3 scripts/verify.py docs/results/failover-*.jsonl
+```
+
+The verifier checks the winning update, every confirmed readback and the time to the first successful write issued after the leader died. It reconstructs the expected snapshot and compares its SHA-256 digest with each replica’s recorded digest. This checks consistency within each saved trace. Run the live demo below to collect fresh evidence.
 
 ## Try it locally
 
@@ -89,6 +101,7 @@ Keep all three named volumes across restarts. Only node a bootstraps an empty cl
 
 | Command | What it checks |
 | --- | --- |
+| `make verify-traces` | Recompute the three saved failover results offline |
 | `make smoke-cluster` | Requests through every seed, replacement leader and quorum loss |
 | `make test-faults` | Repeated partition, missed snapshot, response loss, history and process tests |
 | `make bench` | Short workload matrix on temporary storage |
