@@ -58,9 +58,15 @@ Use a fixed group of three voters. Integrate [HashiCorp Raft](https://pkg.go.dev
 3. On the leader, check both the Raft future error and the state machine's result before replying. A successful commit can still produce a CAS conflict.
 4. Initially, submit `Get` through the same replicated command path and return the result from that command. Reads consume log space and quorum time, but leave the application revision unchanged. This gives a simple baseline for [linearizable reads](https://raft.github.io/raft.pdf#page=13). Measure the cost before optimizing.
 
-**Recovery rule.** In cluster mode the snapshot and committed Raft log determine application state. Start from a fresh state, restore the latest usable snapshot and let Raft apply the committed suffix. Never replay the standalone WAL in this mode. A mode marker prevents accidental reuse of a data directory. A Raft index and an application revision count different things.
+**Recovery rule.** In cluster mode the snapshot and committed Raft log determine application state. Start from a fresh state, restore the latest usable snapshot and let Raft apply the committed suffix. Never replay the standalone WAL in this mode. A Raft index and an application revision count different things.
 
 Snapshots contain a format version, the global revision and each live key's bytes and revision. Capture a consistent, immutable view. Encode it in deterministic key order, verify integrity on restore and replace the whole previous state. [Raft can persist a snapshot concurrently with later updates](https://github.com/hashicorp/raft/blob/main/fsm.go), so a snapshot must never share mutable data with those updates.
+
+## Data directory ownership
+
+[Directory acquisition](../internal/datadir/lock.go) takes an exclusive lock. Standalone file operations use a Go `os.Root` tied to that directory. The Raft stores accept paths, so they use the locked directory descriptor through Linux `/proc/self/fd`. If a directory moves, the running engine continues to use it even if another database takes over its former path.
+
+First startup writes and syncs `MODE.init` with the engine identity and, for a cluster, the peer configuration. After creating the storage files, the engine syncs the directory, renames the marker to `MODE` and syncs the directory again. It can resume an interrupted initialization with a matching pending marker. Once `MODE` exists, startup refuses to recreate missing engine files. This check cannot detect the loss of the entire directory or a rollback to an internally consistent older copy.
 
 ## Client guarantees
 

@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/satyaorz/stratadb/internal/datadir"
 )
 
 const (
@@ -30,15 +32,14 @@ type manifest struct {
 
 func filename(id uint64, ext string) string { return fmt.Sprintf("%020d.%s", id, ext) }
 
-func readManifest(path string) (manifest, error) {
+func readManifest(dir *os.Root) (manifest, error) {
 	var m manifest
-	f, err := os.Open(path)
+	f, err := dir.Open(manifestName)
 	if err != nil {
 		return m, err
 	}
-	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 16<<10))
-	if err != nil {
+	if err = errors.Join(err, f.Close()); err != nil {
 		return m, err
 	}
 	if len(b) < 4 || len(b) == 16<<10 || binary.BigEndian.Uint32(b) != crc32.ChecksumIEEE(b[4:]) {
@@ -63,8 +64,8 @@ func readManifest(path string) (manifest, error) {
 	return m, nil
 }
 
-func syncedFile(path string, contents []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+func syncedFile(dir *os.Root, path string, contents []byte) error {
+	f, err := dir.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
@@ -88,11 +89,11 @@ func (d *DB) publish(next manifest) error {
 		return err
 	}
 	data := binary.BigEndian.AppendUint32(nil, crc32.ChecksumIEEE(body))
-	if err = syncedFile(d.path(pendingName), append(data, body...)); err != nil {
+	if err = syncedFile(d.dir.Root, pendingName, append(data, body...)); err != nil {
 		return err
 	}
 	d.at("manifest-synced")
-	if err = os.Rename(d.path(pendingName), d.path(manifestName)); err != nil {
+	if err = d.dir.Rename(pendingName, manifestName); err != nil {
 		return err
 	}
 	d.at("manifest-renamed")
@@ -107,14 +108,14 @@ func (d *DB) initialize() (manifest, error) {
 	// An interrupted first open can leave an empty first WAL or pending
 	// manifest. Never infer an empty database if there is any other data.
 	m := manifest{Version: 1, WAL: 1}
-	names, err := os.ReadDir(d.dir.Name())
+	names, err := fs.ReadDir(d.dir.FS(), ".")
 	if err != nil {
 		return m, err
 	}
 	first := filename(1, "wal")
 	for _, e := range names {
 		switch e.Name() {
-		case "MODE", pendingName:
+		case datadir.Pending, pendingName:
 		case first:
 			info, err := e.Info()
 			if err != nil {
@@ -128,17 +129,15 @@ func (d *DB) initialize() (manifest, error) {
 		}
 	}
 	for _, name := range []string{pendingName, first} {
-		if err = os.Remove(d.path(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err = d.dir.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return m, err
 		}
 	}
-	if err = syncedFile(d.path(first), nil); err != nil {
+	if err = syncedFile(d.dir.Root, first, nil); err != nil {
 		return m, err
 	}
 	return m, d.publish(m)
 }
-
-func (d *DB) path(name string) string { return filepath.Join(d.dir.Name(), name) }
 
 // retire only removes StrataDB generation files after all live files have
 // been opened and verified. This also cleans up interrupted flushes.
@@ -147,7 +146,7 @@ func (d *DB) retire() error {
 	for _, t := range d.meta.Tables {
 		live[filename(t.ID, "sst")] = true
 	}
-	entries, err := os.ReadDir(d.dir.Name())
+	entries, err := fs.ReadDir(d.dir.FS(), ".")
 	if err != nil {
 		return err
 	}
@@ -177,7 +176,7 @@ func (d *DB) retire() error {
 		obsolete = append(obsolete, name)
 	}
 	for _, name := range obsolete {
-		if err := os.Remove(d.path(name)); err != nil {
+		if err := d.dir.Remove(name); err != nil {
 			return err
 		}
 		d.at("file-retired")

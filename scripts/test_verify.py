@@ -39,3 +39,31 @@ class TimelineTest(unittest.TestCase):
         self.events[-1]["digests"] = ["0" * 64] * 3
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             verify(self.events)
+
+    def test_unaccounted_event(self):
+        self.events.insert(6, dict(self.events[1]))
+        with self.assertRaisesRegex(ValueError, "unexpected event"):
+            verify(self.events)
+
+    def test_cas_loser_precedes_winner(self):
+        loser, winner = self.events[2:4]
+        loser["return_ns"] = winner["call_ns"] - 1
+        with self.assertRaisesRegex(ValueError, "CAS timing"):
+            verify(self.events)
+
+    def test_marker_predates_reads(self):
+        self.events[-2]["call_ns"] = 0
+        with self.assertRaisesRegex(ValueError, "marker timing"):
+            verify(self.events)
+
+    def test_impossible_marker_index(self):
+        self.events[-1]["marker_index"] = 1
+        with self.assertRaisesRegex(ValueError, "marker index"):
+            verify(self.events)
+
+    def test_misplaced_kill(self):
+        kill = next(e for e in self.events if "kill" in e)
+        self.events.remove(kill)
+        self.events.insert(-2, kill)
+        with self.assertRaisesRegex(ValueError, "kill"):
+            verify(self.events)

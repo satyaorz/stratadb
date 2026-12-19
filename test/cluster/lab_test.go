@@ -26,6 +26,7 @@ type member struct {
 	peer    string
 	node    *cluster.Node
 	srv     *grpc.Server
+	served  chan error
 }
 
 type lab struct {
@@ -66,13 +67,17 @@ func newLab(t *testing.T) *lab {
 	}
 	l.client = c
 	t.Cleanup(func() {
-		c.Close()
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
 		for _, m := range l.members {
 			l.stop(m)
 		}
 	})
 	for _, ls := range reserve {
-		ls.Close()
+		if err := ls.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, m := range l.members {
 		m.config.Peers = strings.Join(peers, ",")
@@ -93,7 +98,8 @@ func (l *lab) start(m *member) {
 	m.backend = &lostReply{Node: n}
 	m.srv = server.New(m.backend, n.Info)
 	ls := listen(l.t, m.address)
-	go m.srv.Serve(ls)
+	m.served = make(chan error, 1)
+	go func() { m.served <- m.srv.Serve(ls) }()
 }
 
 func (l *lab) stop(m *member) {
@@ -101,6 +107,9 @@ func (l *lab) stop(m *member) {
 		return
 	}
 	m.srv.Stop()
+	if err := <-m.served; err != nil && err != grpc.ErrServerStopped {
+		l.t.Error(err)
+	}
 	if err := m.node.Close(); err != nil {
 		l.t.Error(err)
 	}

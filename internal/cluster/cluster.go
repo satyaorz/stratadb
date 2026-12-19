@@ -32,7 +32,7 @@ type Config struct {
 type Node struct {
 	id        string
 	clients   map[raft.ServerID]string
-	dir       *os.File
+	dir       *datadir.Dir
 	store     *boltdb.BoltStore
 	transport *raft.NetworkTransport
 	raft      *raft.Raft
@@ -68,7 +68,7 @@ func parsePeers(spec string) (raft.Configuration, map[raft.ServerID]string, erro
 	return group, clients, nil
 }
 
-func Open(cfg Config) (*Node, error) {
+func Open(cfg Config) (_ *Node, err error) {
 	group, clients, err := parsePeers(cfg.Peers)
 	if err != nil {
 		return nil, err
@@ -85,10 +85,9 @@ func Open(cfg Config) (*Node, error) {
 		return nil, err
 	}
 	n := &Node{id: cfg.ID, clients: clients, dir: dir, state: kv.New(), pending: make(chan struct{}, 128)}
-	ok := false
 	defer func() {
-		if !ok {
-			n.Close()
+		if err != nil {
+			err = errors.Join(err, n.Close())
 		}
 	}()
 	conf := raft.DefaultConfig()
@@ -109,15 +108,27 @@ func Open(cfg Config) (*Node, error) {
 			return nil, err
 		}
 	}
-	n.store, err = boltdb.NewBoltStore(filepath.Join(cfg.Dir, "raft.db"))
+	// Bolt creates missing files and initializes zero-length files on open.
+	// Neither is safe for an established voter, even with -bootstrap.
+	if !dir.Initializing() {
+		info, err := dir.Lstat("raft.db")
+		if err != nil {
+			return nil, fmt.Errorf("existing voter requires raft.db: %w", err)
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return nil, errors.New("existing voter has invalid or empty raft.db")
+		}
+	}
+	path := dir.DescriptorPath()
+	n.store, err = boltdb.NewBoltStore(filepath.Join(path, "raft.db"))
 	if err != nil {
 		return nil, err
 	}
-	snaps, err := raft.NewFileSnapshotStore(cfg.Dir, 2, os.Stderr)
+	snaps, err := raft.NewFileSnapshotStore(path, 2, os.Stderr)
 	if err != nil {
 		return nil, err
 	}
-	if err = dir.Sync(); err != nil {
+	if err = dir.Ready(); err != nil {
 		return nil, err
 	}
 	existing, err := raft.HasExistingState(n.store, n.store, snaps)
@@ -129,11 +140,21 @@ func Open(cfg Config) (*Node, error) {
 			return nil, err
 		}
 	}
+	// NewRaft panics if it encounters a missing entry while scanning the
+	// suffix after the restored snapshot. Report that specific startup
+	// failure through Open so the normal error path releases the stores.
+	defer func() {
+		if failure := recover(); failure != nil {
+			if failure != raft.ErrLogNotFound {
+				panic(failure)
+			}
+			err = fmt.Errorf("incomplete Raft log after snapshot recovery: %w", raft.ErrLogNotFound)
+		}
+	}()
 	n.raft, err = raft.NewRaft(conf, machine{n.state}, n.store, n.store, snaps, n.transport)
 	if err != nil {
 		return nil, err
 	}
-	ok = true
 	return n, nil
 }
 

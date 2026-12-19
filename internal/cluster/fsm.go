@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -29,7 +30,7 @@ func (m machine) Snapshot() (raft.FSMSnapshot, error) {
 }
 
 func (m machine) Restore(r io.ReadCloser) error {
-	defer r.Close()
+	// Raft owns and closes the snapshot source after Restore returns.
 	if err := m.state.Restore(r); err != nil {
 		return err
 	}
@@ -41,8 +42,7 @@ type snapshot struct{ view kv.Snapshot }
 
 func (s snapshot) Persist(sink raft.SnapshotSink) error {
 	if err := s.view.Encode(sink); err != nil {
-		sink.Cancel()
-		return err
+		return errors.Join(err, sink.Cancel())
 	}
 	return sink.Close()
 }

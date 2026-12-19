@@ -18,7 +18,7 @@ The verifier checks the winning update, every confirmed readback and the time to
 
 ## Try it locally
 
-Use Linux, Go 1.26 or later, Make and Python 3. The demos start their own processes on loopback, use fresh temporary data directories and clean up after themselves. Generated Go bindings are included.
+Use Linux, Go 1.26 or later, Make and Python 3. Cluster mode needs `/proc/self/fd` to keep Raft storage tied to its locked directory. The demos start their own processes on loopback, use fresh temporary data directories and clean up after themselves. Generated Go bindings are included.
 
 ```sh
 make demo-single   # race two writers, restart, read the winner
@@ -36,7 +36,7 @@ Run `SEED=17 make demo` to reproduce a workload. Election timing and which clien
 3. It times the next successful write issued after the kill, then reads the winning deployment and every acknowledged key. A lost reply is reported separately because its write may have committed.
 4. The old leader restarts. After a final marker, the controller compares SHA-256 digests of the three replicas' state, including revisions.
 
-See the [recorded run](docs/results/failover.cast) with `asciinema play docs/results/failover.cast` or inspect its [request timeline](docs/results/failover-41.jsonl). The demo writes its timeline under `artifacts/`. Only the lab build supports the local signal used to export digests. The regular server exposes five RPCs.
+See the [recorded run](docs/results/failover.cast) with `asciinema play docs/results/failover.cast` or inspect its [request timeline](docs/results/failover-41.jsonl). The demo writes its timeline under `artifacts/` and runs the same offline verifier on it. Only the lab build supports the local signal used to export digests. The regular server exposes five RPCs.
 
 ## Use the CLI
 
@@ -71,6 +71,8 @@ bin/stratad -engine lsm -data data-lsm -flush-bytes 4194304
 ```
 
 The same CLI and Go client work with both engines. Keep using the same engine when reopening a directory. There is no automatic migration. Run `make demo-lsm` to see compaction happen after five mutations in a temporary directory. See the [storage walkthrough](docs/lsm.md) for the file format, crash tests and Bloom filter experiment.
+
+On restart, a directory with a `MODE` marker must still contain the engine’s files. If startup reports a missing WAL, manifest or Raft database, preserve the directory and check the data path and volume mount before restoring from a known good copy. An entirely empty directory looks like a first start.
 
 ## How commands run
 

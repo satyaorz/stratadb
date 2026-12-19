@@ -10,6 +10,7 @@ import tempfile
 import time
 
 from nodes import Group, wait_for
+from verify import verify
 
 
 def require(condition, message):
@@ -119,3 +120,5 @@ if __name__ == "__main__":
     print(f"Seed {seed}, timeline in {path}", flush=True)
     with path.open("w") as output:
         trial(seed, output)
+    with path.open() as trace:
+        print(verify([json.loads(line) for line in trace]))

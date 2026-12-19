@@ -1,6 +1,7 @@
 package lsm
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -63,15 +64,17 @@ func takeRow(b []byte) (row, []byte, error) {
 }
 
 type tableMeta struct {
-	ID    uint64
-	Size  int64
-	Count int
+	ID     uint64
+	Size   int64
+	Count  int
+	SHA256 string `json:",omitempty"` // absent in older v1 manifests
 }
 
 type blockRef struct {
-	first  string
-	offset int64
-	size   int
+	first    string
+	offset   int64
+	size     int
+	checksum uint32
 }
 
 type tableFile interface {
@@ -90,15 +93,15 @@ type table struct {
 
 // openTable scans once to validate every block and build a sparse index.
 // Only the first key of each block, the upper bound and filter stay resident.
-func openTable(path string, meta tableMeta, latest uint64) (*table, error) {
-	f, err := os.Open(path)
+func openTable(dir *os.Root, meta tableMeta, latest uint64) (*table, error) {
+	path := filename(meta.ID, "sst")
+	f, err := dir.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	t := &table{file: f, meta: meta}
 	if err = t.load(latest); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return nil, fmt.Errorf("open %s: %w", path, errors.Join(err, f.Close()))
 	}
 	return t, nil
 }
@@ -118,22 +121,26 @@ func (t *table) load(latest uint64) error {
 	if string(magic[:]) != tableMagic {
 		return errors.New("unknown SSTable format")
 	}
+	digest := sha256.New()
+	digest.Write(magic[:])
 	t.filter = newBloom(t.meta.Count)
 	var count int
 	for off := int64(len(tableMagic)); off < info.Size(); {
-		var size [4]byte
-		if _, err := t.file.ReadAt(size[:], off); err != nil {
+		var header [blockHeader]byte
+		if _, err := t.file.ReadAt(header[:], off); err != nil {
 			return err
 		}
-		n := binary.BigEndian.Uint32(size[:])
+		n := binary.BigEndian.Uint32(header[:])
 		if n == 0 || n > maxBlock {
 			return errors.New("invalid SSTable block size")
 		}
-		ref := blockRef{offset: off, size: blockHeader + int(n)}
+		ref := blockRef{offset: off, size: blockHeader + int(n), checksum: binary.BigEndian.Uint32(header[4:])}
 		data, err := t.readBlock(ref)
 		if err != nil {
 			return err
 		}
+		digest.Write(header[:])
+		digest.Write(data)
 		for len(data) > 0 {
 			e, rest, err := takeRow(data)
 			if err != nil {
@@ -153,6 +160,11 @@ func (t *table) load(latest uint64) error {
 		t.index = append(t.index, ref)
 		off += int64(ref.size)
 	}
+	sum := fmt.Sprintf("%x", digest.Sum(nil))
+	if t.meta.SHA256 != "" && t.meta.SHA256 != sum {
+		return errors.New("SSTable digest differs from manifest")
+	}
+	t.meta.SHA256 = sum
 	if count != t.meta.Count {
 		return errors.New("SSTable record count mismatch")
 	}
@@ -165,7 +177,8 @@ func (t *table) readBlock(ref blockRef) ([]byte, error) {
 		return nil, err
 	}
 	data := buf[blockHeader:]
-	if binary.BigEndian.Uint32(buf) != uint32(len(data)) || binary.BigEndian.Uint32(buf[4:]) != crc32.ChecksumIEEE(data) {
+	if binary.BigEndian.Uint32(buf) != uint32(len(data)) ||
+		binary.BigEndian.Uint32(buf[4:]) != ref.checksum || crc32.ChecksumIEEE(data) != ref.checksum {
 		return nil, fmt.Errorf("SSTable %d checksum mismatch at offset %d", t.meta.ID, ref.offset)
 	}
 	return data, nil
@@ -198,14 +211,16 @@ func (t *table) lookup(key string) (row, error) {
 
 // writeTable consumes sorted rows one block at a time. A record larger than
 // the target gets a block of its own. The manifest will publish this file.
-func writeTable(path string, id uint64, emit func(func(row) error) error) (meta tableMeta, err error) {
+func writeTable(dir *os.Root, id uint64, emit func(func(row) error) error) (meta tableMeta, err error) {
 	meta.ID = id
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := dir.OpenFile(filename(id, "sst"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return meta, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	if _, err = f.WriteString(tableMagic); err != nil {
+	digest := sha256.New()
+	out := io.MultiWriter(f, digest)
+	if _, err = io.WriteString(out, tableMagic); err != nil {
 		return meta, err
 	}
 	meta.Size = int64(len(tableMagic))
@@ -217,7 +232,7 @@ func writeTable(path string, id uint64, emit func(func(row) error) error) (meta 
 		payload := block[blockHeader:]
 		binary.BigEndian.PutUint32(block, uint32(len(payload)))
 		binary.BigEndian.PutUint32(block[4:], crc32.ChecksumIEEE(payload))
-		if _, err := f.Write(block); err != nil {
+		if _, err := out.Write(block); err != nil {
 			return err
 		}
 		meta.Size += int64(len(block))
@@ -238,6 +253,7 @@ func writeTable(path string, id uint64, emit func(func(row) error) error) (meta 
 		err = flush()
 	}
 	if err == nil {
+		meta.SHA256 = fmt.Sprintf("%x", digest.Sum(nil))
 		err = f.Sync()
 	}
 	return meta, err

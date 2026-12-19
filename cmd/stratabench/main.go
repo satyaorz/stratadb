@@ -61,7 +61,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer c.Close()
+	defer func() {
+		if err := c.Close(); err != nil {
+			log.Printf("closing client: %v", err)
+		}
+	}()
 	ctx := context.Background()
 	var wg sync.WaitGroup
 	for worker := range 16 {

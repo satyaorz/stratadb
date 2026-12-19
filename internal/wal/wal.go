@@ -77,7 +77,9 @@ func Replay(f *os.File, apply func(kv.Command) (kv.Result, error)) error {
 		c, n, err := read(f)
 		switch err {
 		case io.EOF:
-			return nil
+			// A process can die after writing a complete frame but before
+			// syncing it. Make recovered state durable before serving it.
+			return f.Sync()
 		case io.ErrUnexpectedEOF:
 			if err = f.Truncate(offset); err != nil {
 				return err

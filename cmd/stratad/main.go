@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -25,7 +26,7 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (err error) {
 	addr := flag.String("addr", "127.0.0.1:7400", "gRPC listen address")
 	dir := flag.String("data", "data", "exclusive data directory")
 	engine := flag.String("engine", "memory", "standalone storage engine (memory or lsm)")
@@ -52,7 +53,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
+	defer func() {
+		// Serve closes the listener. On startup failure we still own it.
+		if e := listener.Close(); e != nil && !errors.Is(e, net.ErrClosed) {
+			err = errors.Join(err, e)
+		}
+	}()
 	var db server.Backend
 	info := func() *pb.Node { return &pb.Node{Id: "local", Role: "Standalone"} }
 	if clustered {
@@ -73,7 +79,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	srv := server.New(db, info)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)

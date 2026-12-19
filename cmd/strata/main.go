@@ -38,7 +38,11 @@ func run() (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	defer c.Close()
+	defer func() {
+		if err := c.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "closing client:", err)
+		}
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	op, key := args[0], args[1]

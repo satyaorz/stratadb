@@ -19,7 +19,7 @@ The deployment key illustrates why a delete needs its own record. Each row below
 
 [DB.Execute](../internal/lsm/db.go) holds one writer lock from the revision check through publication. A successful mutation appends a checksummed command to the write-ahead log, syncs the file and updates a map called the memtable. Repeated overwrites also count toward the flush threshold. A single command may overshoot it. The threshold controls log payload, and heap usage also includes Go objects, indexes and filters.
 
-A lookup checks the memtable, then the immutable tables from newest to oldest. A Bloom filter can rule out a key. If it cannot, a binary search finds the block whose first key is the greatest one at or below the target. The reader verifies that block's checksum and scans its records. A tombstone stops the search even if another file still stores the old bytes.
+A lookup checks the memtable, then the immutable tables from newest to oldest. A Bloom filter can rule out a key. If it cannot, a binary search finds the block whose first key is the greatest one at or below the target. The reader checks the block against the CRC32 saved in the index at open time and scans its records. A tombstone stops the search even if another file still stores the old bytes.
 
 The [table format](../internal/lsm/table.go) starts with `SST1`. Each block contains a big-endian payload length, CRC32 and sorted records. Blocks target 32 KiB. A larger record occupies its own block. Each record contains a 16-bit key length, 32-bit value length, 64-bit revision, key bytes and value bytes. The maximum unsigned 32-bit length marks a deletion. A length of zero represents a live empty value.
 
@@ -27,7 +27,9 @@ The engine scans live tables at startup to validate them and rebuild the sparse 
 
 ## Crash recovery
 
-The [manifest](../internal/lsm/manifest.go) identifies the live tables, their byte sizes and record counts, the revision covered by those tables, and exactly one WAL generation. Even a fully deleted database retains its revision counter.
+The [manifest](../internal/lsm/manifest.go) identifies the live tables, their byte sizes, record counts and SHA-256 digests, the revision covered by those tables, and exactly one WAL generation. Even a fully deleted database retains its revision counter.
+
+The per-table digest catches a substituted file even when its length, record count and individual block checksums are valid. Older v1 manifests omit the digest. On the first open, those tables have only the original format and block checks. The next successful flush records digests for all live tables.
 
 1. Stream sorted rows into a new table, sync it and reopen it for validation.
 2. Create and sync an empty replacement WAL. Sync the directory so the new filenames are durable.

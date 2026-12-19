@@ -88,12 +88,16 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root, Group(root) as g:
         print(g.cli("cluster", "status"))
         for i, a in enumerate(g.rpc):
-            assert g.cli("set", "config", str(i), seed=a) == f"revision={i+1}"
+            reply = g.cli("set", "config", str(i), seed=a)
+            if reply != f"revision={i+1}":
+                raise RuntimeError(f"incorrect write receipt: {reply}")
         leader = g.leader() - 1
         g.kill(leader)
         print("Stopped leader", leader)
         new = wait_for(g.leader) - 1
-        assert g.cli("get", "config", seed=g.rpc[new]) == "value=2 revision=3"
+        reply = g.cli("get", "config", seed=g.rpc[new])
+        if reply != "value=2 revision=3":
+            raise RuntimeError(f"incorrect read after failover: {reply}")
         print("New leader", new, "returned confirmed value")
         g.kill(next(i for i in g.nodes if i != new))
         g.cli("set", "config", "bad", timeout="800ms", seed=g.rpc[new], success=False)

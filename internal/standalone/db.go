@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"github.com/satyaorz/stratadb/internal/datadir"
@@ -21,7 +20,7 @@ type logfile interface {
 
 type DB struct {
 	mu      sync.RWMutex
-	dir     *os.File
+	dir     *datadir.Dir
 	log     logfile
 	store   *kv.Store
 	failed  error
@@ -33,18 +32,20 @@ func Open(path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(path, "commands.wal"), os.O_RDWR|os.O_CREATE|os.O_APPEND, 0600)
+	flags := os.O_RDWR | os.O_APPEND
+	if d.Initializing() {
+		flags |= os.O_CREATE
+	}
+	f, err := d.OpenFile("commands.wal", flags, 0600)
 	if err != nil {
-		d.Close()
-		return nil, err
+		return nil, errors.Join(err, d.Close())
 	}
 	db := &DB{dir: d, log: f, store: kv.New()}
-	if err = d.Sync(); err == nil {
-		err = wal.Replay(f, db.store.Apply)
+	if err = wal.Replay(f, db.store.Apply); err == nil {
+		err = d.Ready()
 	}
 	if err != nil {
-		db.Close()
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
 }

@@ -15,9 +15,13 @@ const sampleKeys = 8192
 // Even keys exist. Odd keys between them are in-range misses.
 func sample(tb testing.TB) *table {
 	tb.Helper()
-	path := filepath.Join(tb.TempDir(), "sample.sst")
+	dir, err := os.OpenRoot(tb.TempDir())
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
 	value := bytes.Repeat([]byte{0x5a}, 256)
-	meta, err := writeTable(path, 1, func(emit func(row) error) error {
+	meta, err := writeTable(dir, 1, func(emit func(row) error) error {
 		for i := range sampleKeys {
 			e := row{key: fmt.Sprintf("key/%08d", 2*i), rev: uint64(i + 1), value: value}
 			if err := emit(e); err != nil {
@@ -29,11 +33,15 @@ func sample(tb testing.TB) *table {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	tbl, err := openTable(path, meta, sampleKeys)
+	tbl, err := openTable(dir, meta, sampleKeys)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	tb.Cleanup(func() { tbl.file.Close() })
+	tb.Cleanup(func() {
+		if err := tbl.file.Close(); err != nil {
+			tb.Error(err)
+		}
+	})
 	return tbl
 }
 
@@ -121,7 +129,7 @@ func TestRejectBlockDamageAfterOpen(t *testing.T) {
 	dir := t.TempDir()
 	d := openDB(t, dir, 1)
 	exec(t, d, kv.Command{Op: kv.Put, Key: "key", Value: []byte("original")})
-	path := d.path(filename(1, "sst"))
+	path := filepath.Join(dir, filename(1, "sst"))
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

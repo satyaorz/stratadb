@@ -104,7 +104,7 @@ func TestRefuseCorruption(t *testing.T) {
 					}
 				}
 				if db, err := Open(path, 4096); err == nil {
-					db.Close()
+					_ = db.Close()
 					t.Fatal("accepted damaged data")
 				}
 			})
@@ -123,10 +123,95 @@ func TestStaleManifestKeepsNewerData(t *testing.T) {
 		t.Fatal(err)
 	}
 	if db, err := Open(path, 1); err == nil {
-		db.Close()
+		_ = db.Close()
 		t.Fatal("accepted future writes")
 	}
 	if b, err := os.ReadFile(future); err != nil || string(b) != "newer generation" {
 		t.Fatal("damaged future WAL", err)
+	}
+}
+
+func TestRejectTableSubstitution(t *testing.T) {
+	dir := t.TempDir()
+	d := openDB(t, dir, 1)
+	for _, v := range []string{"old", "new"} {
+		exec(t, d, kv.Command{Op: kv.Put, Key: "k", Value: []byte(v)})
+	}
+	first, err := os.ReadFile(filepath.Join(dir, filename(1, "sst")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, filename(2, "sst")), first, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Execute(t.Context(), kv.Command{Op: kv.Get, Key: "k"}); err == nil {
+		t.Error("live reader accepted a substituted block with a valid CRC")
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Open(dir, 1); err == nil {
+		defer func() { _ = d.Close() }()
+		t.Fatalf("accepted older table under a new generation: %+v", get(t, d, "k"))
+	}
+}
+
+func TestFlushAfterDirectoryRename(t *testing.T) {
+	root := t.TempDir()
+	path, moved := filepath.Join(root, "db"), filepath.Join(root, "moved")
+	d := openDB(t, path, 1)
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	replacement := openDB(t, path, DefaultFlushBytes)
+	exec(t, replacement, kv.Command{Op: kv.Put, Key: "other"})
+	exec(t, d, kv.Command{Op: kv.Put, Key: "mine"})
+	if err := errors.Join(d.Close(), replacement.Close()); err != nil {
+		t.Fatal(err)
+	}
+	check := openDB(t, path, 1)
+	if get(t, check, "other").Revision != 1 || get(t, check, "mine").Revision != 0 {
+		t.Fatal("a flush replaced another directory's state")
+	}
+	if get(t, openDB(t, moved, 1), "mine").Revision != 1 {
+		t.Fatal("lost original write")
+	}
+}
+
+func TestLegacyManifestUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	d := openDB(t, dir, 1)
+	exec(t, d, kv.Command{Op: kv.Put, Key: "legacy"})
+	// Reproduce an original v1 checkpoint, which omitted table digests.
+	d.meta.Tables[0].SHA256 = ""
+	if err := d.publish(d.meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d = openDB(t, dir, 1)
+	if get(t, d, "legacy").Revision != 1 {
+		t.Fatal("lost legacy value")
+	}
+	exec(t, d, kv.Command{Op: kv.Put, Key: "new"})
+	m, err := readManifest(d.dir.Root)
+	if err != nil || len(m.Tables) != 2 || m.Tables[0].SHA256 == "" || m.Tables[1].SHA256 == "" {
+		t.Fatal("checkpoint did not bind both tables", m, err)
+	}
+}
+
+func TestMissingCheckpointAfterInitialization(t *testing.T) {
+	dir := t.TempDir()
+	d := openDB(t, dir, 1)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, manifestName)); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Open(dir, 1); err == nil {
+		_ = d.Close()
+		t.Fatal("created a new manifest in an established database")
 	}
 }

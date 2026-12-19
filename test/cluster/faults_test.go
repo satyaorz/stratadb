@@ -36,7 +36,7 @@ func (g *gate) track(c net.Conn, err error) (net.Conn, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.isolated {
-		c.Close()
+		_ = c.Close()
 		return nil, errors.New("partition")
 	}
 	g.sockets = append(g.sockets, c)
@@ -62,7 +62,7 @@ func (g *gate) partition(isolated bool) {
 	defer g.mu.Unlock()
 	g.isolated = isolated
 	for _, c := range g.sockets {
-		c.Close()
+		_ = c.Close()
 	}
 	g.sockets = nil
 }
@@ -98,7 +98,11 @@ func TestPartitionAndReplyLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer direct.Close()
+	t.Cleanup(func() {
+		if err := direct.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	r, err = direct.Put(t.Context(), "release", []byte("v2"))
 	if err != nil || r.GetRevision() != 2 {
 		t.Fatal(r, err)
@@ -109,7 +113,11 @@ func TestPartitionAndReplyLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	rpc := pb.NewDatabaseClient(conn)

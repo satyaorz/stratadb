@@ -74,12 +74,16 @@ func TestTornTail(t *testing.T) {
 		if _, err := db.log.Write(record[:cut]); err != nil {
 			t.Fatal(err)
 		}
-		db.Close()
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
 		db = openDB(t, path)
 		if run(t, db, kv.Get, "first", 0).Revision != 1 || run(t, db, kv.Put, "next", 0).Revision != 2 {
 			t.Fatal(cut)
 		}
-		db.Close()
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
 		db = openDB(t, path)
 		if run(t, db, kv.Get, "next", 0).Revision != 2 {
 			t.Fatal(cut)
@@ -93,7 +97,9 @@ func TestTornTail(t *testing.T) {
 			t.Fatal(err)
 		}
 		record[i] ^= 1
-		db.Close()
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := Open(path); err == nil {
 			t.Fatal("accepted corruption at", i)
 		}
@@ -185,5 +191,31 @@ func TestCrash(t *testing.T) {
 				t.Fatal("lost synced command")
 			}
 		})
+	}
+}
+
+func TestMissingLogMustNotResetDatabase(t *testing.T) {
+	dir := t.TempDir()
+	db := openDB(t, dir)
+	run(t, db, kv.Put, "confirmed", 0)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "commands.wal")
+	if err := os.Rename(log, log+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if db, err := Open(dir); err == nil {
+		_ = db.Close()
+		t.Fatal("reopened a database with a missing log as empty")
+	}
+	if _, err := os.Stat(log); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("recreated missing WAL", err)
+	}
+	if err := os.Rename(log+".saved", log); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(t, openDB(t, dir), kv.Get, "confirmed", 0); r.Revision != 1 {
+		t.Fatal(r)
 	}
 }

@@ -19,7 +19,8 @@ const DefaultFlushBytes = 4 << 20
 
 type DB struct {
 	mu              sync.RWMutex
-	dir, log        *os.File
+	dir             *datadir.Dir
+	log             *os.File
 	meta            manifest
 	tables          []*table
 	mem             map[string]row
@@ -47,31 +48,34 @@ func Open(path string, flushBytes int64) (*DB, error) {
 		return nil, err
 	}
 	d := &DB{dir: dir, mem: make(map[string]row), limit: flushBytes}
-	if err = d.recover(); err != nil {
-		d.Close()
-		return nil, fmt.Errorf("recover LSM: %w", err)
+	if err = d.recover(); err == nil {
+		err = dir.Ready()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("recover LSM: %w", errors.Join(err, d.Close()))
 	}
 	return d, nil
 }
 
 func (d *DB) recover() error {
-	m, err := readManifest(d.path(manifestName))
-	if errors.Is(err, os.ErrNotExist) {
+	m, err := readManifest(d.dir.Root)
+	if errors.Is(err, os.ErrNotExist) && d.dir.Initializing() {
 		m, err = d.initialize()
 	}
 	if err != nil {
 		return err
 	}
 	d.meta, d.revision = m, m.Revision
-	for _, ref := range m.Tables {
-		t, err := openTable(d.path(filename(ref.ID, "sst")), ref, m.Revision)
+	for i, ref := range m.Tables {
+		t, err := openTable(d.dir.Root, ref, m.Revision)
 		if err != nil {
 			return err
 		}
+		d.meta.Tables[i] = t.meta // include legacy tables in the next checksummed checkpoint
 		d.tables = append(d.tables, t)
 	}
 	// Never create a missing active WAL. It could contain confirmed writes.
-	d.log, err = os.OpenFile(d.path(filename(m.WAL, "wal")), os.O_RDWR|os.O_APPEND, 0)
+	d.log, err = d.dir.OpenFile(filename(m.WAL, "wal"), os.O_RDWR|os.O_APPEND, 0)
 	if err != nil {
 		return err
 	}
@@ -200,32 +204,28 @@ func (d *DB) flush() error {
 	} else {
 		next.Tables = append(next.Tables, d.meta.Tables...)
 	}
-	path := d.path(filename(id, "sst"))
-	ref, err := writeTable(path, id, func(emit func(row) error) error {
+	ref, err := writeTable(d.dir.Root, id, func(emit func(row) error) error {
 		return merge(d.mem, compact, emit)
 	})
 	if err != nil {
 		return err
 	}
 	d.at("table-synced")
-	t, err := openTable(path, ref, d.revision)
+	t, err := openTable(d.dir.Root, ref, d.revision)
 	if err != nil {
 		return err
 	}
 	next.Tables = append(next.Tables, ref)
-	f, err := os.OpenFile(d.path(filename(next.WAL, "wal")), os.O_RDWR|os.O_CREATE|os.O_EXCL|os.O_APPEND, 0600)
+	f, err := d.dir.OpenFile(filename(next.WAL, "wal"), os.O_RDWR|os.O_CREATE|os.O_EXCL|os.O_APPEND, 0600)
 	if err != nil {
-		t.file.Close()
-		return err
+		return errors.Join(err, t.file.Close())
 	}
 	if err = f.Sync(); err == nil {
 		d.at("next-wal-synced")
 		err = d.publish(next)
 	}
 	if err != nil {
-		f.Close()
-		t.file.Close()
-		return err
+		return errors.Join(err, f.Close(), t.file.Close())
 	}
 	oldLog := d.log
 	d.log, d.meta = f, next
