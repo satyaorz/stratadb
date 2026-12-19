@@ -54,8 +54,24 @@ func read(r io.Reader) (kv.Command, int, error) {
 	return c, headerSize + len(body), err
 }
 
+// AppendSync writes a complete frame and waits for the durability barrier.
+// On any failure the caller must stop appending until the file is recovered.
+func AppendSync(f interface {
+	io.Writer
+	Sync() error
+}, frame []byte) error {
+	n, err := f.Write(frame)
+	if err != nil {
+		return err
+	}
+	if n != len(frame) {
+		return io.ErrShortWrite
+	}
+	return f.Sync()
+}
+
 // Replay requires an exclusively owned file positioned at its beginning.
-func Replay(f *os.File, s *kv.Store) error {
+func Replay(f *os.File, apply func(kv.Command) (kv.Result, error)) error {
 	var offset int64
 	for {
 		c, n, err := read(f)
@@ -68,7 +84,7 @@ func Replay(f *os.File, s *kv.Store) error {
 			}
 			return f.Sync()
 		case nil:
-			if _, err = s.Apply(c); err != nil {
+			if _, err = apply(c); err != nil {
 				return err
 			}
 			offset += int64(n)

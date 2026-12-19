@@ -19,7 +19,7 @@ An overwrite installs a private copy of the incoming byte slice. Readers can fin
 
 ## 2. Follow the standalone path
 
-Read the [CLI](../cmd/strata/main.go), [client](../client/client.go), [server](../internal/server/server.go) and [local database](../internal/standalone/db.go) in that order. A request becomes a command. The standalone writer serializes the command, syncs the file and applies the command. Conditional commands are replayed in that same order.
+Read the [CLI](../cmd/strata/main.go), [client](../client/client.go), [server](../internal/server/server.go) and [local database](../internal/standalone/db.go) in that order. A request becomes a command. The default standalone writer serializes the command, syncs the file and applies the command. Conditional commands are replayed in that same order.
 
 One frame on disk contains the following fields. Integer fields use big-endian byte order.
 
@@ -54,3 +54,8 @@ go test -race -v ./test/cluster -run TestSnapshotCatchup
 After `make demo`, inspect the JSONL timeline under `artifacts/`. Find the kill event, then find the first successful write whose call began after that event. Subtract the kill timestamp from the return timestamp and divide by one million to recover milliseconds. Count confirmed writes, unavailable calls and unanswered mutations separately.
 
 The [history checker](../test/cluster/history_test.go) considers possible legal orderings of overlapping operations. It gets a deliberately stale read in one test. A checker that accepted that history would be useless even if every real run passed.
+
+
+## 5. Follow a deletion onto disk
+
+Run `make demo-lsm`. Predict what a lookup will return after a deletion, after a full merge and after restart. Follow [the LSM walkthrough](lsm.md) to see when the engine can safely discard the deletion marker and how the manifest selects the correct WAL.

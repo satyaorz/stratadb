@@ -1,0 +1,27 @@
+=== RUN   TestIndexAndFilter
+    table_test.go:73: 8191 in-range misses, 53 block reads, 10240 filter bytes
+    table_test.go:88: filter disabled, 8191 block reads
+--- PASS: TestIndexAndFilter (0.31s)
+=== RUN   TestIndexAndFilter
+    table_test.go:73: 8191 in-range misses, 53 block reads, 10240 filter bytes
+    table_test.go:88: filter disabled, 8191 block reads
+--- PASS: TestIndexAndFilter (0.22s)
+=== RUN   TestIndexAndFilter
+    table_test.go:73: 8191 in-range misses, 53 block reads, 10240 filter bytes
+    table_test.go:88: filter disabled, 8191 block reads
+--- PASS: TestIndexAndFilter (0.15s)
+goos: linux
+goarch: amd64
+pkg: github.com/satyaorz/stratadb/internal/lsm
+cpu: 12th Gen Intel(R) Core(TM) i5-12450H
+BenchmarkMissingKey
+BenchmarkMissingKey/bloom=false
+BenchmarkMissingKey/bloom=false-12         	   44379	     10798 ns/op	         1.000 blocks/op	   33618 B/op	      60 allocs/op
+BenchmarkMissingKey/bloom=false-12         	   40210	     12685 ns/op	         1.000 blocks/op	   33630 B/op	      60 allocs/op
+BenchmarkMissingKey/bloom=false-12         	   37912	     10876 ns/op	         1.000 blocks/op	   33624 B/op	      60 allocs/op
+BenchmarkMissingKey/bloom=true
+BenchmarkMissingKey/bloom=true-12          	 2192086	       222.3 ns/op	         0.006468 blocks/op	     217 B/op	       0 allocs/op
+BenchmarkMissingKey/bloom=true-12          	 2182052	       235.8 ns/op	         0.006470 blocks/op	     217 B/op	       0 allocs/op
+BenchmarkMissingKey/bloom=true-12          	 1793370	       262.6 ns/op	         0.006470 blocks/op	     217 B/op	       0 allocs/op
+PASS
+ok  	github.com/satyaorz/stratadb/internal/lsm	3.581s

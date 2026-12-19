@@ -2,7 +2,7 @@
 
 [![Go checks](https://github.com/satyaorz/stratadb/actions/workflows/ci.yml/badge.svg)](https://github.com/satyaorz/stratadb/actions/workflows/ci.yml)
 
-A small replicated key-value database in Go. Two deployment clients can race to update a version, one can win, and the cluster can preserve that decision through a leader crash.
+StrataDB is a Go key-value database with two experiments you can run locally. The three-node Raft cluster demonstrates leader failover. The standalone LSM engine demonstrates how a database moves writes from memory to sorted files and recovers after a crash.
 
 [Code walkthrough](docs/walkthrough.md) · [Design](docs/design.md) · [Measurements](docs/benchmarks.md) · [Project checklist](PLAN.md)
 
@@ -22,6 +22,7 @@ Use Linux, Go 1.26 or later, Make and Python 3. The demos start their own proces
 
 ```sh
 make demo-single   # race two writers, restart, read the winner
+make demo-lsm      # compact sorted tables and recover the next update from the WAL
 make demo          # kill the leader during writes and verify recovery
 make check         # formatting, module checks, Go vet and race tests
 ```
@@ -61,25 +62,32 @@ deleted=true revision=3
 
 A missing read exits with code 2 and a CAS conflict exits with 3. Other errors exit with 1. Use `-timeout 5s` before a command to set its deadline. Stop the server with Ctrl+C and reuse the same directory to recover. Never retry an uncertain mutation blindly.
 
+## Choose a storage engine
+
+The default standalone server keeps live values in a map and syncs writes to a local log. To use the **log-structured merge tree (LSM)**, start a server in its own directory.
+
+```sh
+bin/stratad -engine lsm -data data-lsm -flush-bytes 4194304
+```
+
+The same CLI and Go client work with both engines. Keep using the same engine when reopening a directory. There is no automatic migration. Run `make demo-lsm` to see compaction happen after five mutations in a temporary directory. See the [storage walkthrough](docs/lsm.md) for the file format, crash tests and Bloom filter experiment.
+
 ## How commands run
 
 ```text
-       CLI or Go client
-              |
-         gRPC service
-           /       \
-   standalone     three voters
-        |               |
-  append and sync    leader proposes to Raft
-  local command      majority commits
-        |               |
-        +-------+-------+
-                |
-       apply in order to
-       revisioned Go map
+                          CLI or Go client
+                                 |
+                            gRPC service
+                  /                              \
+             standalone                     three voters
+         local synced WAL                 Raft majority commit
+           /          \                           |
+     memory map     memtable                replicated map
+                       |
+              sorted tables on disk
 ```
 
-The two modes share a state machine and command encoding. Standalone mode owns a checksummed write-ahead log. Cluster mode uses [HashiCorp Raft](https://github.com/hashicorp/raft) for consensus and [raft-boltdb](https://github.com/hashicorp/raft-boltdb) for persistent Raft state. Even reads go through the replicated log. This keeps the consistency model simple and increases read latency and log traffic.
+All three configurations share revision and compare-and-swap rules. Cluster mode uses [HashiCorp Raft](https://github.com/hashicorp/raft) for consensus and [raft-boltdb](https://github.com/hashicorp/raft-boltdb) for persistent Raft state. Cluster reads go through the replicated log. This keeps the consistency model simple and increases read latency and log traffic.
 
 StrataDB implements the revision and CAS semantics, WAL format, snapshot codec, Raft adapter, client, CLI, test controller and benchmark driver. [Porcupine](https://github.com/anishathalye/porcupine) checks complete concurrent histories against an independent specification.
 
@@ -110,4 +118,4 @@ Keep all three named volumes across restarts. Only node a bootstraps an empty cl
 
 ## Scope
 
-Local development on trusted networks only. The service has no authentication or encryption. Use a dedicated directory per node. The keyspace and snapshot encoding must fit in memory. The standalone WAL grows until the directory is retired. The replicated log can be compacted after snapshots. Tests cover process crashes and simulated partitions on one host. Hardware failure, disk loss and cross-region operation are outside these experiments.
+Local development on trusted networks only. The service has no authentication or encryption. Use a dedicated directory per node. The default standalone engine keeps the keyspace in memory and its WAL grows with writes. The LSM engine rotates logs but pauses requests during compaction. Raft nodes keep the keyspace in memory and compact the replicated log after snapshots. Tests cover process crashes and simulated partitions on one host. Hardware failure, disk loss and cross-region operation are outside these experiments.

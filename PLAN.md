@@ -118,13 +118,13 @@ For the first coding session, use these checks in order against one fresh store.
 
 ## Storage engine extension
 
-Budget another **35–60 hours** once M7 gives you a comparison point. Start in standalone mode. The [LevelDB implementation notes](https://github.com/google/leveldb/blob/main/doc/impl.md) are useful background on sorted tables and compaction.
+The standalone engine is available through `-engine lsm`. See the [walkthrough](docs/lsm.md) and [measurement notes](docs/benchmarks.md#lsm-missing-key-lookups).
 
-1. **Sorted tables.** Flush a bounded in-memory write buffer to immutable files sorted by key (SSTables). Store revisions, checksums, deletion markers and a sparse index. Compare random operation sequences against the M1 map.
-2. **Crash-safe publication.** Track active files, the global revision and the covered WAL position in a manifest. Sync tables before publishing the manifest, persist the directory changes, then retire covered WAL segments. Inject crashes at every transition.
-3. **Compaction.** Merge overlapping tables while preserving the newest version. Keep deletion markers until no older table can expose a value. Test deletion, compaction and restart together.
-4. **Bloom filters.** Measure missing-key lookups with filters on and off. Verify every inserted key remains discoverable. Report memory overhead, false positives and disk reads avoided.
-5. **Optional cluster integration.** Keep Raft snapshots and its log as the recovery authority. Treat local tables as rebuildable state, then rerun M5–M7 against both engines.
+- [x] **Sorted tables.** Bound the active write buffer by encoded WAL bytes. Store revisions, checksums, deletion markers and sparse block indexes. Compare random operation sequences against the M1 map.
+- [x] **Crash-safe publication.** Record active tables, the global revision and the live WAL generation in a manifest. Test process exits during publication and file retirement.
+- [x] **Compaction.** Merge every table with the incoming batch. Keep deletion markers until older versions are covered. Check deletion, compaction and restart together.
+- [x] **Bloom filters.** Measure missing-key lookups with filters on and off. Count block reads, verify every inserted key and report false positives.
+- [ ] **Optional cluster integration.** Keep Raft snapshots and its log as the recovery authority. Treat local tables as rebuildable state, then rerun M5–M7 against both engines.
 
 ## Working with AI
 

@@ -16,7 +16,7 @@ check: verify-traces
 	go vet ./...
 	$(MAKE) test
 
-.PHONY: generate build demo-single
+.PHONY: generate build demo-single demo-lsm
 
 generate:
 	GOBIN=$(CURDIR)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
@@ -28,6 +28,9 @@ build:
 
 demo-single: build
 	python3 scripts/single.py
+
+demo-lsm: build
+	python3 scripts/single.py --lsm
 
 .PHONY: smoke-cluster compose
 smoke-cluster: build

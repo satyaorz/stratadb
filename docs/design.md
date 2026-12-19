@@ -38,10 +38,12 @@ The state machine is the Go code that turns one ordered command into a result an
                      same operation rules
                         on each node
                               |
-                    map + revision counter
+                   storage + revision counter
 ```
 
 ### Standalone mode
+
+The [LSM engine](lsm.md) evaluates conditional writes under its writer lock and logs successful mutations. The default memory engine follows the sequence below.
 
 Serialize mutations across append, sync and application. Append each valid mutation command to a write-ahead log (WAL), sync it, then apply and return its result. Replay commands in file order, including conditional operations. Reads use the synchronized in-memory state. A process can crash after sync and before replying, so an unanswered command can survive.
 
@@ -79,9 +81,7 @@ Run on one developer machine with loopback listeners or an isolated Compose netw
 
 The first release covers a single replicated group and point operations. Defer sharding, multi-key transactions, custom consensus, live membership changes, exactly-once retries and public deployment. A dashboard can follow once the CLI and metrics tell a consistent story.
 
-## Suggested package boundaries
-
-Create packages as they become useful. Keep the first change inside `internal/kv` and the Go module files.
+## Package boundaries
 
 | Location | Responsibility |
 | --- | --- |
@@ -91,4 +91,4 @@ Create packages as they become useful. Keep the first change inside `internal/kv
 | `client`, `cmd/strata`, `cmd/stratad` | Go client, CLI and server startup |
 | `internal/cluster` | Raft adapter, snapshots, bootstrap and status |
 | `test/cluster`, `cmd/stratabench` | Process control, history checks, failure injection and workload generation |
-| `internal/lsm` | Later disk-backed storage extension |
+| `internal/lsm` | Standalone LSM engine, table codec, compaction and manifest |

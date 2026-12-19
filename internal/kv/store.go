@@ -86,18 +86,27 @@ func (s *Store) Apply(c Command) (Result, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	current := s.entries[c.Key].rev
-	if (c.Op == CAS && c.Expected != current) || (c.Op == Delete && current == 0) {
-		return Result{Revision: current}, nil
+	result, err := Decide(c, s.entries[c.Key].rev, s.revision)
+	if err != nil || !result.Applied {
+		return result, err
 	}
-	if s.revision == ^uint64(0) {
-		return Result{}, errors.New("revision space exhausted")
-	}
-	s.revision++
+	s.revision = result.Revision
 	if c.Op == Delete {
 		delete(s.entries, c.Key)
 	} else {
 		s.entries[c.Key] = entry{rev: s.revision, value: bytes.Clone(c.Value)}
 	}
-	return Result{Revision: s.revision, Applied: true}, nil
+	return result, nil
+}
+
+// Decide calculates the effect of a validated mutation. Callers serialize
+// the current-revision lookup, decision and update under the same lock.
+func Decide(c Command, current, latest uint64) (Result, error) {
+	if (c.Op == CAS && c.Expected != current) || (c.Op == Delete && current == 0) {
+		return Result{Revision: current}, nil
+	}
+	if latest == ^uint64(0) {
+		return Result{}, errors.New("revision space exhausted")
+	}
+	return Result{Revision: latest + 1, Applied: true}, nil
 }

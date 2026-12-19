@@ -40,7 +40,7 @@ func Open(path string) (*DB, error) {
 	}
 	db := &DB{dir: d, log: f, store: kv.New()}
 	if err = d.Sync(); err == nil {
-		err = wal.Replay(f, db.store)
+		err = wal.Replay(f, db.store.Apply)
 	}
 	if err != nil {
 		db.Close()
@@ -71,14 +71,7 @@ func (db *DB) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 		return kv.Result{}, err
 	}
 	db.scratch = record
-	n, err := db.log.Write(record)
-	if err == nil && n != len(record) {
-		err = io.ErrShortWrite
-	}
-	if err == nil {
-		err = db.log.Sync()
-	}
-	if err != nil {
+	if err = wal.AppendSync(db.log, record); err != nil {
 		// Another command must never be appended behind a potentially torn frame.
 		db.failed = err
 		return kv.Result{}, err

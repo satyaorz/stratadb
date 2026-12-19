@@ -64,3 +64,18 @@ Median loopback Put allocation fell from 12,096 to 11,490 B/op in [three more ru
 go test ./internal/server -run='^$' -bench=BenchmarkLoopback -benchmem -count=3 -memprofile=heap.prof
 go tool pprof -top -alloc_space heap.prof
 ```
+
+## LSM missing-key lookups
+
+[Raw runs](results/lsm-bloom.txt) on Linux amd64, Go 1.27.2 and an i5-12450H. The test built one table of 8,192 even-numbered keys with 256-byte values. It found every inserted key and checked 8,191 absent odd-numbered keys inside the table's range. This deliberately excludes cheap out-of-range misses.
+
+| Bloom filter | Memory for filter | Block reads for 8,191 misses | Median time per miss over 3 runs |
+| --- | ---: | ---: | ---: |
+| Disabled | 0 | 8,191 | 10,876 ns |
+| Enabled | 10,240 bytes | 53 | 235.8 ns |
+
+The filter skipped 99.35% of logical block reads in this test. Its 53 false positives all returned the correct missing-key result after an exact lookup. The counter measures calls to the file's `ReadAt` method. This is a local table microbenchmark on temporary memory-backed storage. The numbers exclude RPC costs, successful reads, disk latency and compaction.
+
+```sh
+go test ./internal/lsm -run TestIndexAndFilter -v -bench BenchmarkMissingKey -benchtime=400ms -count=3 -benchmem
+```

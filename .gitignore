@@ -1,5 +1,6 @@
 /bin/
 /data/
+/data-lsm/
 /artifacts/
 *.test
 *.prof

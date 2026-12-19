@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/satyaorz/stratadb/api/strata/v1"
 	"github.com/satyaorz/stratadb/internal/cluster"
+	"github.com/satyaorz/stratadb/internal/lsm"
 	"github.com/satyaorz/stratadb/internal/server"
 	"github.com/satyaorz/stratadb/internal/standalone"
 )
@@ -27,6 +28,8 @@ func main() {
 func run() error {
 	addr := flag.String("addr", "127.0.0.1:7400", "gRPC listen address")
 	dir := flag.String("data", "data", "exclusive data directory")
+	engine := flag.String("engine", "memory", "standalone storage engine (memory or lsm)")
+	flush := flag.Int64("flush-bytes", lsm.DefaultFlushBytes, "LSM flush threshold in encoded WAL bytes")
 	cfg := cluster.Config{}
 	flag.StringVar(&cfg.ID, "id", "", "cluster node ID")
 	flag.StringVar(&cfg.Peers, "peers", "", "three id=client:port@raft:port entries separated by commas")
@@ -35,6 +38,16 @@ func run() error {
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected argument %q", flag.Arg(0))
 	}
+	clustered := cfg.ID != "" || cfg.Peers != "" || cfg.Bootstrap
+	if *engine != "memory" && *engine != "lsm" {
+		return fmt.Errorf("unknown engine %q", *engine)
+	}
+	if clustered && *engine == "lsm" {
+		return fmt.Errorf("the lsm engine is standalone only")
+	}
+	if *engine != "lsm" && *flush != lsm.DefaultFlushBytes {
+		return fmt.Errorf("-flush-bytes requires -engine lsm")
+	}
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
@@ -42,7 +55,7 @@ func run() error {
 	defer listener.Close()
 	var db server.Backend
 	info := func() *pb.Node { return &pb.Node{Id: "local", Role: "Standalone"} }
-	if cfg.ID != "" || cfg.Peers != "" || cfg.Bootstrap {
+	if clustered {
 		cfg.Dir = *dir
 		node, err := cluster.Open(cfg)
 		if err != nil {
@@ -52,11 +65,13 @@ func run() error {
 		if attachLab != nil {
 			defer attachLab(node, *dir)()
 		}
+	} else if *engine == "lsm" {
+		db, err = lsm.Open(*dir, *flush)
 	} else {
 		db, err = standalone.Open(*dir)
-		if err != nil {
-			return err
-		}
+	}
+	if err != nil {
+		return err
 	}
 	defer db.Close()
 	srv := server.New(db, info)
