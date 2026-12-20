@@ -212,12 +212,16 @@ func (t *table) lookup(key string) (row, error) {
 // writeTable consumes sorted rows one block at a time. A record larger than
 // the target gets a block of its own. The manifest will publish this file.
 func writeTable(dir *os.Root, id uint64, emit func(func(row) error) error) (meta tableMeta, err error) {
-	meta.ID = id
 	f, err := dir.OpenFile(filename(id, "sst"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return meta, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
+	return encodeTable(f, id, emit)
+}
+
+func encodeTable(f *os.File, id uint64, emit func(func(row) error) error) (meta tableMeta, err error) {
+	meta.ID = id
 	digest := sha256.New()
 	out := io.MultiWriter(f, digest)
 	if _, err = io.WriteString(out, tableMagic); err != nil {

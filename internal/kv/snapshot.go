@@ -22,6 +22,28 @@ func (s *Store) Snapshot() Snapshot {
 	return Snapshot{s.revision, maps.Clone(s.entries)}
 }
 
+// BuildSnapshot copies the live rows of an ordered engine at one revision.
+// The source may reuse each row buffer immediately after emit returns.
+func BuildSnapshot(revision uint64, scan func(emit func(string, uint64, []byte)) error) (Snapshot, error) {
+	view := Snapshot{rev: revision, entries: make(map[string]entry)}
+	err := scan(func(key string, rev uint64, value []byte) {
+		view.entries[key] = entry{rev, bytes.Clone(value)}
+	})
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return view, nil
+}
+
+func (s Snapshot) Revision() uint64 { return s.rev }
+
+// Visit passes owned values to a replacement state machine.
+func (s Snapshot) Visit(fn func(string, uint64, []byte)) {
+	for key, e := range s.entries {
+		fn(key, e.rev, bytes.Clone(e.value))
+	}
+}
+
 type image struct {
 	Version  int
 	Revision uint64
@@ -46,38 +68,46 @@ func (s Snapshot) Encode(w io.Writer) error {
 	return err
 }
 
-func (s *Store) Restore(r io.Reader) error {
+func DecodeSnapshot(r io.Reader) (Snapshot, error) {
 	b, err := io.ReadAll(r)
 	if err != nil {
-		return err
+		return Snapshot{}, err
 	}
 	if len(b) < sha256.Size {
-		return errors.New("truncated snapshot")
+		return Snapshot{}, errors.New("truncated snapshot")
 	}
 	data := b[:len(b)-sha256.Size]
 	sum := sha256.Sum256(data)
 	if !bytes.Equal(b[len(data):], sum[:]) {
-		return errors.New("snapshot checksum mismatch")
+		return Snapshot{}, errors.New("snapshot checksum mismatch")
 	}
 	var im image
 	if err = json.Unmarshal(data, &im); err != nil {
-		return err
+		return Snapshot{}, err
 	}
 	if im.Version != 1 || im.Entries == nil {
-		return errors.New("invalid snapshot or version")
+		return Snapshot{}, errors.New("invalid snapshot or version")
 	}
 	entries := make(map[string]entry, len(im.Entries))
 	for k, e := range im.Entries {
 		if err := (Command{Op: Put, Key: k, Value: e.Value}).Validate(); err != nil {
-			return err
+			return Snapshot{}, err
 		}
 		if e.Revision == 0 || e.Revision > im.Revision {
-			return errors.New("invalid snapshot revision")
+			return Snapshot{}, errors.New("invalid snapshot revision")
 		}
 		entries[k] = entry{e.Revision, e.Value}
 	}
+	return Snapshot{rev: im.Revision, entries: entries}, nil
+}
+
+func (s *Store) Restore(r io.Reader) error {
+	view, err := DecodeSnapshot(r)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.entries, s.revision = entries, im.Revision
+	s.entries, s.revision = view.entries, view.rev
 	return nil
 }

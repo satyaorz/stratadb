@@ -17,14 +17,20 @@ import (
 
 const DefaultFlushBytes = 4 << 20
 
+// tree holds the common read path and revision rules. The caller owns
+// synchronization and chooses how successful changes become durable.
+type tree struct {
+	tables   []*table
+	mem      map[string]row
+	revision uint64
+}
+
 type DB struct {
+	tree
 	mu              sync.RWMutex
 	dir             *datadir.Dir
 	log             *os.File
 	meta            manifest
-	tables          []*table
-	mem             map[string]row
-	revision        uint64
 	walBytes, limit int64
 	scratch         []byte
 	failed          error
@@ -47,7 +53,7 @@ func Open(path string, flushBytes int64) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &DB{dir: dir, mem: make(map[string]row), limit: flushBytes}
+	d := &DB{dir: dir, tree: tree{mem: make(map[string]row)}, limit: flushBytes}
 	if err = d.recover(); err == nil {
 		err = dir.Ready()
 	}
@@ -102,7 +108,7 @@ func (d *DB) recover() error {
 	return nil
 }
 
-func (d *DB) lookup(key string) (row, error) {
+func (d *tree) lookup(key string) (row, error) {
 	if e, ok := d.mem[key]; ok {
 		return e, nil
 	}
@@ -134,11 +140,7 @@ func (d *DB) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 		return kv.Result{}, err
 	}
 	if c.Op == kv.Get {
-		e, err := d.lookup(c.Key)
-		if err != nil || e.tomb {
-			return kv.Result{}, err
-		}
-		return kv.Result{Revision: e.rev, Value: bytes.Clone(e.value)}, nil
+		return d.get(c.Key)
 	}
 	r, err := d.mutate(c, false)
 	if err == nil && d.walBytes >= d.limit {
@@ -153,9 +155,15 @@ func (d *DB) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 	return r, nil
 }
 
-// Decide under the write lock. Only successful mutations are logged, and
-// every logged mutation must still apply during replay.
-func (d *DB) mutate(c kv.Command, replay bool) (kv.Result, error) {
+func (d *tree) get(key string) (kv.Result, error) {
+	e, err := d.lookup(key)
+	if err != nil || e.tomb {
+		return kv.Result{}, err
+	}
+	return kv.Result{Revision: e.rev, Value: bytes.Clone(e.value)}, nil
+}
+
+func (d *tree) decide(c kv.Command) (kv.Result, error) {
 	var current uint64
 	if c.Op != kv.Put {
 		e, err := d.lookup(c.Key)
@@ -166,7 +174,18 @@ func (d *DB) mutate(c kv.Command, replay bool) (kv.Result, error) {
 			current = e.rev
 		}
 	}
-	r, err := kv.Decide(c, current, d.revision)
+	return kv.Decide(c, current, d.revision)
+}
+
+func (d *tree) remember(c kv.Command, r kv.Result) {
+	d.revision = r.Revision
+	d.mem[c.Key] = row{key: c.Key, value: bytes.Clone(c.Value), rev: r.Revision, tomb: c.Op == kv.Delete}
+}
+
+// Decide under the write lock. Only successful mutations are logged, and
+// every logged mutation must still apply during replay.
+func (d *DB) mutate(c kv.Command, replay bool) (kv.Result, error) {
+	r, err := d.decide(c)
 	if err != nil {
 		return kv.Result{}, err
 	}
@@ -187,8 +206,7 @@ func (d *DB) mutate(c kv.Command, replay bool) (kv.Result, error) {
 		d.walBytes += int64(len(d.scratch))
 		d.at("wal-synced")
 	}
-	d.revision = r.Revision
-	d.mem[c.Key] = row{key: c.Key, value: bytes.Clone(c.Value), rev: r.Revision, tomb: c.Op == kv.Delete}
+	d.remember(c, r)
 	return r, nil
 }
 
