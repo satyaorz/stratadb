@@ -29,8 +29,8 @@ func main() {
 func run() (err error) {
 	addr := flag.String("addr", "127.0.0.1:7400", "gRPC listen address")
 	dir := flag.String("data", "data", "exclusive data directory")
-	engine := flag.String("engine", "memory", "standalone storage engine (memory or lsm)")
-	flush := flag.Int64("flush-bytes", lsm.DefaultFlushBytes, "LSM flush threshold in encoded WAL bytes")
+	engine := flag.String("engine", "memory", "storage engine (memory or lsm)")
+	flush := flag.Int64("flush-bytes", lsm.DefaultFlushBytes, "LSM flush threshold in encoded mutation bytes")
 	cfg := cluster.Config{}
 	flag.StringVar(&cfg.ID, "id", "", "cluster node ID")
 	flag.StringVar(&cfg.Peers, "peers", "", "three id=client:port@raft:port entries separated by commas")
@@ -43,8 +43,8 @@ func run() (err error) {
 	if *engine != "memory" && *engine != "lsm" {
 		return fmt.Errorf("unknown engine %q", *engine)
 	}
-	if clustered && *engine == "lsm" {
-		return fmt.Errorf("the lsm engine is standalone only")
+	if *flush < 1 {
+		return fmt.Errorf("-flush-bytes must be positive")
 	}
 	if *engine != "lsm" && *flush != lsm.DefaultFlushBytes {
 		return fmt.Errorf("-flush-bytes requires -engine lsm")
@@ -62,7 +62,7 @@ func run() (err error) {
 	var db server.Backend
 	info := func() *pb.Node { return &pb.Node{Id: "local", Role: "Standalone"} }
 	if clustered {
-		cfg.Dir = *dir
+		cfg.Dir, cfg.Engine, cfg.FlushBytes = *dir, *engine, *flush
 		node, err := cluster.Open(cfg)
 		if err != nil {
 			return err

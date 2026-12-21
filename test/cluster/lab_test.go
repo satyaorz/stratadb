@@ -164,7 +164,14 @@ func (l *lab) converge() {
 				return false
 			}
 			h := sha256.New()
-			if err := m.node.StateView().Encode(h); err != nil {
+			view, err := m.node.StateView()
+			if err != nil {
+				l.t.Fatal(err)
+			}
+			if view.Revision() != marker {
+				return false
+			}
+			if err := view.Encode(h); err != nil {
 				l.t.Fatal(err)
 			}
 			digest := fmt.Sprintf("%x", h.Sum(nil))
@@ -213,6 +220,36 @@ func TestSnapshotCatchup(t *testing.T) {
 	r, err := l.client.CompareAndSwap(t.Context(), "later", rev, []byte("after-restart"))
 	if err != nil || !r.GetApplied() {
 		t.Fatal(r, err)
+	}
+	l.converge()
+}
+
+// Change the materialization strategy without changing voter identity. This
+// exercises replay without a snapshot first, then cross-engine snapshot restore.
+func TestSwitchEngine(t *testing.T) {
+	l := newLab(t)
+	rev := l.put("before", "v1")
+	follower := l.members[1]
+	if follower == l.leader(nil) {
+		follower = l.members[2]
+	}
+	l.stop(follower)
+	follower.config.Engine, follower.config.FlushBytes = "lsm", 1
+	l.start(follower)
+	for i := range 8 {
+		l.put("scratch", fmt.Sprint(i))
+	}
+	l.converge()
+	if err := follower.node.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	l.stop(follower)
+	follower.config.Engine = "memory"
+	l.start(follower)
+	l.converge()
+	got, err := l.client.CompareAndSwap(t.Context(), "before", rev, []byte("v2"))
+	if err != nil || !got.GetApplied() {
+		t.Fatal(got, err)
 	}
 	l.converge()
 }

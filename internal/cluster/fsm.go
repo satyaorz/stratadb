@@ -10,7 +10,19 @@ import (
 	"github.com/satyaorz/stratadb/internal/kv"
 )
 
-type machine struct{ state *kv.Store }
+type stateMachine interface {
+	Apply(kv.Command) (kv.Result, error)
+	Capture() (kv.Snapshot, error)
+	Restore(io.Reader) error
+	Close() error
+}
+
+type memoryState struct{ *kv.Store }
+
+func (m memoryState) Capture() (kv.Snapshot, error) { return m.Snapshot(), nil }
+func (memoryState) Close() error                    { return nil }
+
+type machine struct{ state stateMachine }
 
 func (m machine) Apply(log *raft.Log) any {
 	c, err := kv.Decode(log.Data)
@@ -19,6 +31,11 @@ func (m machine) Apply(log *raft.Log) any {
 		panic(fmt.Errorf("unreadable committed command at %d: %w", log.Index, err))
 	}
 	result, err := m.state.Apply(c)
+	if err != nil && c.Op != kv.Get && !errors.Is(err, kv.ErrRevisionExhausted) {
+		// A local storage failure cannot turn a committed write into a
+		// no-op on just one member. Stop here and rebuild on restart.
+		panic(fmt.Errorf("apply committed command at %d: %w", log.Index, err))
+	}
 	if err != nil {
 		return err
 	}
@@ -26,7 +43,11 @@ func (m machine) Apply(log *raft.Log) any {
 }
 
 func (m machine) Snapshot() (raft.FSMSnapshot, error) {
-	return snapshot{m.state.Snapshot()}, nil
+	view, err := m.state.Capture()
+	if err != nil {
+		return nil, err
+	}
+	return snapshot{view}, nil
 }
 
 func (m machine) Restore(r io.ReadCloser) error {

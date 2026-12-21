@@ -21,7 +21,11 @@ func init() {
 		go func() {
 			for range ch {
 				h := sha256.New()
-				if err := node.StateView().Encode(h); err != nil {
+				view, err := node.StateView()
+				if err != nil {
+					panic(err)
+				}
+				if err := view.Encode(h); err != nil {
 					panic(err)
 				}
 				tmp := filepath.Join(dir, "digest.tmp")

@@ -18,6 +18,7 @@ import (
 	pb "github.com/satyaorz/stratadb/api/strata/v1"
 	"github.com/satyaorz/stratadb/internal/datadir"
 	"github.com/satyaorz/stratadb/internal/kv"
+	"github.com/satyaorz/stratadb/internal/lsm"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -25,6 +26,9 @@ import (
 type Config struct {
 	ID, Peers, Dir string
 	Bootstrap      bool
+	// Engine is local to this voter. Both engines share the Raft wire format.
+	Engine     string
+	FlushBytes int64
 	// Override the TCP layer for fault injection in local experiments.
 	Stream raft.StreamLayer
 }
@@ -36,7 +40,7 @@ type Node struct {
 	store     *boltdb.BoltStore
 	transport *raft.NetworkTransport
 	raft      *raft.Raft
-	state     *kv.Store
+	state     stateMachine
 	pending   chan struct{}
 }
 
@@ -69,6 +73,15 @@ func parsePeers(spec string) (raft.Configuration, map[raft.ServerID]string, erro
 }
 
 func Open(cfg Config) (_ *Node, err error) {
+	if cfg.Engine != "" && cfg.Engine != "memory" && cfg.Engine != "lsm" {
+		return nil, fmt.Errorf("unknown engine %q", cfg.Engine)
+	}
+	if cfg.FlushBytes < 0 {
+		return nil, errors.New("negative flush threshold")
+	}
+	if cfg.FlushBytes == 0 {
+		cfg.FlushBytes = lsm.DefaultFlushBytes
+	}
 	group, clients, err := parsePeers(cfg.Peers)
 	if err != nil {
 		return nil, err
@@ -84,12 +97,21 @@ func Open(cfg Config) (_ *Node, err error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{id: cfg.ID, clients: clients, dir: dir, state: kv.New(), pending: make(chan struct{}, 128)}
+	n := &Node{id: cfg.ID, clients: clients, dir: dir, pending: make(chan struct{}, 128)}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, n.Close())
 		}
 	}()
+	if cfg.Engine == "lsm" {
+		state, err := lsm.NewReplica(dir.DescriptorPath(), cfg.FlushBytes)
+		if err != nil {
+			return nil, err
+		}
+		n.state = state
+	} else {
+		n.state = memoryState{kv.New()}
+	}
 	conf := raft.DefaultConfig()
 	conf.LocalID = id
 	conf.LogLevel = "WARN"
@@ -166,6 +188,9 @@ func (n *Node) Close() error {
 	if n.transport != nil {
 		err = errors.Join(err, n.transport.Close())
 	}
+	if n.state != nil {
+		err = errors.Join(err, n.state.Close())
+	}
 	if n.store != nil {
 		err = errors.Join(err, n.store.Close())
 	}
@@ -183,8 +208,8 @@ func (n *Node) Info() *pb.Node {
 }
 
 // Snapshot forces a checkpoint for a local operator or test controller.
-func (n *Node) Snapshot() error        { return n.raft.Snapshot().Error() }
-func (n *Node) StateView() kv.Snapshot { return n.state.Snapshot() }
+func (n *Node) Snapshot() error                 { return n.raft.Snapshot().Error() }
+func (n *Node) StateView() (kv.Snapshot, error) { return n.state.Capture() }
 
 func (n *Node) Execute(ctx context.Context, c kv.Command) (kv.Result, error) {
 	var zero kv.Result

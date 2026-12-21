@@ -99,6 +99,8 @@ func (s *Store) Apply(c Command) (Result, error) {
 	return result, nil
 }
 
+var ErrRevisionExhausted = errors.New("revision space exhausted")
+
 // Decide calculates the effect of a validated mutation. Callers serialize
 // the current-revision lookup, decision and update under the same lock.
 func Decide(c Command, current, latest uint64) (Result, error) {
@@ -106,7 +108,7 @@ func Decide(c Command, current, latest uint64) (Result, error) {
 		return Result{Revision: current}, nil
 	}
 	if latest == ^uint64(0) {
-		return Result{}, errors.New("revision space exhausted")
+		return Result{}, ErrRevisionExhausted
 	}
 	return Result{Revision: latest + 1, Applied: true}, nil
 }
