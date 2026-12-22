@@ -41,18 +41,24 @@ compose:
 	docker compose build a
 	docker compose up -d --no-build
 
-.PHONY: demo test-faults lab
+.PHONY: demo demo-raft-lsm test-faults lab
 lab: build
 	go build -tags lab -o bin/stratad-lab ./cmd/stratad
 
 demo: lab
 	python3 scripts/demo.py
 
+demo-raft-lsm: lab
+	python3 scripts/demo.py --engine lsm
+
 test-faults: lab
 	go test -race -count=2 ./test/cluster
 	python3 scripts/nodes.py
 	SEED=17 python3 scripts/demo.py
 	SEED=92 python3 scripts/demo.py
+	python3 scripts/nodes.py --engine lsm
+	SEED=17 python3 scripts/demo.py --engine lsm
+	SEED=92 python3 scripts/demo.py --engine lsm
 
 .PHONY: bench bench-full
 bench: build

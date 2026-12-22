@@ -81,53 +81,54 @@ func (d *lostReply) Execute(ctx context.Context, c kv.Command) (kv.Result, error
 }
 
 func TestPartitionAndReplyLoss(t *testing.T) {
-	l := newLab(t)
-	old := l.leader(nil)
-	old.backend.drop.Store(true)
-	_, err := l.client.Put(t.Context(), "release", []byte("v1"))
-	if !errors.Is(err, client.ErrUnknown) {
-		t.Fatal("expected uncertain write", err)
-	}
-	r, err := l.client.Get(t.Context(), "release")
-	if err != nil || r.GetRevision() != 1 || string(r.GetValue()) != "v1" {
-		t.Fatal("write lost or retried", r, err)
-	}
-	old.link.partition(true)
-	majority := l.leader(old)
-	direct, err := client.New(majority.address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := direct.Close(); err != nil {
-			t.Error(err)
+	testEngines(t, func(t *testing.T, l *lab) {
+		old := l.leader(nil)
+		old.backend.drop.Store(true)
+		_, err := l.client.Put(t.Context(), "release", []byte("v1"))
+		if !errors.Is(err, client.ErrUnknown) {
+			t.Fatal("expected uncertain write", err)
 		}
-	})
-	r, err = direct.Put(t.Context(), "release", []byte("v2"))
-	if err != nil || r.GetRevision() != 2 {
-		t.Fatal(r, err)
-	}
+		r, err := l.client.Get(t.Context(), "release")
+		if err != nil || r.GetRevision() != 1 || string(r.GetValue()) != "v1" {
+			t.Fatal("write lost or retried", r, err)
+		}
+		old.link.partition(true)
+		majority := l.leader(old)
+		direct, err := client.New(majority.address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := direct.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		r, err = direct.Put(t.Context(), "release", []byte("v2"))
+		if err != nil || r.GetRevision() != 2 {
+			t.Fatal(r, err)
+		}
 
-	// Bypass redirection. An isolated server must reject, never return v1.
-	conn, err := grpc.NewClient("passthrough:///"+old.address, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Error(err)
+		// Bypass redirection. An isolated server must reject, never return v1.
+		conn, err := grpc.NewClient("passthrough:///"+old.address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
 		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		rpc := pb.NewDatabaseClient(conn)
+		if _, err = rpc.Status(ctx, &pb.Empty{}); err != nil {
+			t.Fatal("client port unavailable", err)
+		}
+		if r, err = rpc.Get(ctx, &pb.Key{Key: "release"}); err == nil {
+			t.Fatal("isolated read succeeded", r)
+		}
+		old.link.partition(false)
+		l.wait("healed peer", func() bool { return old.node.Info().Leader == majority.address })
+		l.converge()
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	rpc := pb.NewDatabaseClient(conn)
-	if _, err = rpc.Status(ctx, &pb.Empty{}); err != nil {
-		t.Fatal("client port unavailable", err)
-	}
-	if r, err = rpc.Get(ctx, &pb.Key{Key: "release"}); err == nil {
-		t.Fatal("isolated read succeeded", r)
-	}
-	old.link.partition(false)
-	l.wait("healed peer", func() bool { return old.node.Info().Leader == majority.address })
-	l.converge()
 }

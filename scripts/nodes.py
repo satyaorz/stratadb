@@ -1,4 +1,5 @@
 """Run compiled nodes on private loopback ports with independent data directories."""
+import argparse
 import contextlib
 import pathlib
 import socket
@@ -18,7 +19,9 @@ def wait_for(probe, timeout=10):
 
 
 class Group:
-    def __init__(self, root, count=3, binary='bin/stratad'):
+    def __init__(self, root, count=3, binary="bin/stratad", engine="memory", flush_bytes=None):
+        self.engine = engine
+        self.flush_bytes = flush_bytes
         self.binary = binary
         self.root = pathlib.Path(root)
         with contextlib.ExitStack() as stack:
@@ -34,6 +37,9 @@ class Group:
 
     def start(self, i):
         args = [self.binary, "-addr", self.rpc[i], "-data", str(self.root / str(i))]
+        args.extend(["-engine", self.engine])
+        if self.engine == "lsm" and self.flush_bytes is not None:
+            args.extend(["-flush-bytes", str(self.flush_bytes)])
         if len(self.rpc) > 1:
             args.extend(["-id", f"n{i}", "-peers", self.peers])
             if i == 0:
@@ -85,7 +91,9 @@ class Group:
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as root, Group(root) as g:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--engine", choices=["memory", "lsm"], default="memory")
+    with tempfile.TemporaryDirectory() as root, Group(root, engine=parser.parse_args().engine, flush_bytes=1) as g:
         print(g.cli("cluster", "status"))
         for i, a in enumerate(g.rpc):
             reply = g.cli("set", "config", str(i), seed=a)

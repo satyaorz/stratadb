@@ -1,4 +1,5 @@
 """Exercise the compiled lab server with a real leader process kill."""
+import argparse
 import concurrent.futures
 import json
 import os
@@ -18,14 +19,15 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def trial(seed, output):
+def trial(seed, output, engine="memory"):
     rng = random.Random(seed)
     start = time.monotonic_ns()
 
     def now():
         return time.monotonic_ns() - start
 
-    with tempfile.TemporaryDirectory() as root, Group(root, binary="bin/stratad-lab") as g:
+    with tempfile.TemporaryDirectory() as root, Group(
+            root, binary="bin/stratad-lab", engine=engine, flush_bytes=1) as g:
         def request(op_id, *args, timeout="4s"):
             event = dict(id=op_id, args=args, call_ns=now())
             p = subprocess.run(["bin/strata", "-addr", g.seeds, "-timeout", timeout, *args],
@@ -45,7 +47,7 @@ def trial(seed, output):
             output.flush()
 
         leader = g.leader() - 1
-        record(dict(seed=seed, leader=leader, time_ns=now()))
+        record(dict(seed=seed, engine=engine, leader=leader, time_ns=now()))
         print(g.cli("cluster", "status"))
         require(checked("initial", "set", "deploy/api", "v41") == "revision=1", "bad initial state")
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
@@ -113,12 +115,16 @@ def trial(seed, output):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--engine", choices=["memory", "lsm"], default="memory")
+    engine = parser.parse_args().engine
     directory = pathlib.Path("artifacts")
     directory.mkdir(exist_ok=True)
     seed = int(os.getenv("SEED", "41"))
-    path = directory / f"failover-{seed}-{time.time_ns()}.jsonl"
+    label = "lsm-" if engine == "lsm" else ""
+    path = directory / f"failover-{label}{seed}-{time.time_ns()}.jsonl"
     print(f"Seed {seed}, timeline in {path}", flush=True)
     with path.open("w") as output:
-        trial(seed, output)
+        trial(seed, output, engine)
     with path.open() as trace:
         print(verify([json.loads(line) for line in trace]))

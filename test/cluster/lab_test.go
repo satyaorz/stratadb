@@ -43,7 +43,16 @@ func listen(t *testing.T, addr string) net.Listener {
 	return l
 }
 
-func newLab(t *testing.T) *lab {
+func testEngines(t *testing.T, test func(*testing.T, *lab)) {
+	t.Helper()
+	for _, engine := range []string{"memory", "lsm"} {
+		t.Run(engine, func(t *testing.T) {
+			test(t, newLab(t, engine))
+		})
+	}
+}
+
+func newLab(t *testing.T, engine string) *lab {
 	t.Helper()
 	l := &lab{t: t}
 	var reserve []net.Listener
@@ -57,6 +66,10 @@ func newLab(t *testing.T) *lab {
 	for i := range l.members {
 		id := fmt.Sprintf("n%d", i)
 		m := &member{address: addr(), peer: addr(), config: cluster.Config{ID: id, Dir: filepath.Join(root, id), Bootstrap: i == 0}}
+		m.config.Engine = engine
+		if engine == "lsm" {
+			m.config.FlushBytes = 1 // force table lookups and full merges in short runs
+		}
 		peers = append(peers, id+"="+m.address+"@"+m.peer)
 		seeds = append(seeds, m.address)
 		l.members[i] = m
@@ -186,48 +199,49 @@ func (l *lab) converge() {
 }
 
 func TestSnapshotCatchup(t *testing.T) {
-	l := newLab(t)
-	leader := l.leader(nil)
-	var follower *member
-	for _, m := range l.members {
-		if m != leader {
-			follower = m
-			break
+	testEngines(t, func(t *testing.T, l *lab) {
+		leader := l.leader(nil)
+		var follower *member
+		for _, m := range l.members {
+			if m != leader {
+				follower = m
+				break
+			}
 		}
-	}
-	l.stop(follower)
-	for i := range 150 {
-		l.put("key", fmt.Sprint(i))
-	}
-	if err := leader.node.Snapshot(); err != nil {
-		t.Fatal(err)
-	}
-	rev := l.put("later", "committed")
-	l.start(follower)
-	l.wait("installed snapshot", func() bool { return follower.node.Info().SnapshotIndex >= 150 })
-	l.converge()
-	for _, m := range l.members {
-		l.stop(m)
-	}
-	for _, m := range l.members {
-		l.start(m)
-	}
-	l.leader(nil)
-	current, err := l.client.Get(t.Context(), "later")
-	if err != nil || string(current.GetValue()) != "committed" || current.GetRevision() != rev {
-		t.Fatal(current, err)
-	}
-	r, err := l.client.CompareAndSwap(t.Context(), "later", rev, []byte("after-restart"))
-	if err != nil || !r.GetApplied() {
-		t.Fatal(r, err)
-	}
-	l.converge()
+		l.stop(follower)
+		for i := range 150 {
+			l.put("key", fmt.Sprint(i))
+		}
+		if err := leader.node.Snapshot(); err != nil {
+			t.Fatal(err)
+		}
+		rev := l.put("later", "committed")
+		l.start(follower)
+		l.wait("installed snapshot", func() bool { return follower.node.Info().SnapshotIndex >= 150 })
+		l.converge()
+		for _, m := range l.members {
+			l.stop(m)
+		}
+		for _, m := range l.members {
+			l.start(m)
+		}
+		l.leader(nil)
+		current, err := l.client.Get(t.Context(), "later")
+		if err != nil || string(current.GetValue()) != "committed" || current.GetRevision() != rev {
+			t.Fatal(current, err)
+		}
+		r, err := l.client.CompareAndSwap(t.Context(), "later", rev, []byte("after-restart"))
+		if err != nil || !r.GetApplied() {
+			t.Fatal(r, err)
+		}
+		l.converge()
+	})
 }
 
 // Change the materialization strategy without changing voter identity. This
 // exercises replay without a snapshot first, then cross-engine snapshot restore.
 func TestSwitchEngine(t *testing.T) {
-	l := newLab(t)
+	l := newLab(t, "memory")
 	rev := l.put("before", "v1")
 	follower := l.members[1]
 	if follower == l.leader(nil) {

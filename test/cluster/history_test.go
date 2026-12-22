@@ -75,43 +75,44 @@ func TestChecker(t *testing.T) {
 }
 
 func TestConcurrentHistory(t *testing.T) {
-	l := newLab(t)
-	start := time.Now()
-	results := make(chan porcupine.Operation, 12)
-	for i := range 3 {
-		go func() {
-			value := fmt.Sprint(i)
-			for _, q := range []request{{"cas", "A", value, 0}, {"put", "B", value, 0}, {"get", "A", "", 0}, {"del", "A", "", 0}} {
-				op := porcupine.Operation{ClientId: i, Input: q, Call: time.Since(start).Nanoseconds()}
-				var r *pb.Result
-				var err error
-				switch q.Op {
-				case "cas":
-					r, err = l.client.CompareAndSwap(t.Context(), q.Key, q.Expected, []byte(q.Value))
-				case "put":
-					r, err = l.client.Put(t.Context(), q.Key, []byte(q.Value))
-				case "get":
-					r, err = l.client.Get(t.Context(), q.Key)
-				case "del":
-					r, err = l.client.Delete(t.Context(), q.Key)
+	testEngines(t, func(t *testing.T, l *lab) {
+		start := time.Now()
+		results := make(chan porcupine.Operation, 12)
+		for i := range 3 {
+			go func() {
+				value := fmt.Sprint(i)
+				for _, q := range []request{{"cas", "A", value, 0}, {"put", "B", value, 0}, {"get", "A", "", 0}, {"del", "A", "", 0}} {
+					op := porcupine.Operation{ClientId: i, Input: q, Call: time.Since(start).Nanoseconds()}
+					var r *pb.Result
+					var err error
+					switch q.Op {
+					case "cas":
+						r, err = l.client.CompareAndSwap(t.Context(), q.Key, q.Expected, []byte(q.Value))
+					case "put":
+						r, err = l.client.Put(t.Context(), q.Key, []byte(q.Value))
+					case "get":
+						r, err = l.client.Get(t.Context(), q.Key)
+					case "del":
+						r, err = l.client.Delete(t.Context(), q.Key)
+					}
+					op.Return = time.Since(start).Nanoseconds()
+					if err != nil {
+						t.Error("inconclusive history", err)
+					}
+					op.Output = answer{string(r.GetValue()), r.GetRevision(), r.GetApplied()}
+					results <- op
 				}
-				op.Return = time.Since(start).Nanoseconds()
-				if err != nil {
-					t.Error("inconclusive history", err)
-				}
-				op.Output = answer{string(r.GetValue()), r.GetRevision(), r.GetApplied()}
-				results <- op
-			}
-		}()
-	}
-	var h []porcupine.Operation
-	for range 12 {
-		h = append(h, <-results)
-	}
-	if t.Failed() {
-		return
-	}
-	if verdict := porcupine.CheckOperationsTimeout(model, h, 3*time.Second); verdict != porcupine.Ok {
-		t.Fatalf("verdict %v history %+v", verdict, h)
-	}
+			}()
+		}
+		var h []porcupine.Operation
+		for range 12 {
+			h = append(h, <-results)
+		}
+		if t.Failed() {
+			return
+		}
+		if verdict := porcupine.CheckOperationsTimeout(model, h, 3*time.Second); verdict != porcupine.Ok {
+			t.Fatalf("verdict %v history %+v", verdict, h)
+		}
+	})
 }
