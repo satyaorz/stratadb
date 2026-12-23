@@ -60,12 +60,18 @@ test-faults: lab
 	SEED=17 python3 scripts/demo.py --engine lsm
 	SEED=92 python3 scripts/demo.py --engine lsm
 
-.PHONY: bench bench-full
+.PHONY: bench bench-full bench-preview bench-engines
 bench: build
 	python3 scripts/bench.py
 
 bench-full: build
 	python3 scripts/bench.py --full
+
+bench-preview: build
+	python3 scripts/bench.py --preview --engine both
+
+bench-engines: build
+	python3 scripts/bench.py --full --engine both
 
 .PHONY: bench-disk
 bench-disk: build

@@ -47,8 +47,12 @@ func main() {
 	warmup := flag.Duration("warmup", time.Second, "unmeasured warm-up")
 	count := flag.Int("keys", 10000, "preloaded key count")
 	seed := flag.Uint64("seed", 41, "random seed")
+	phase := flag.String("phase", "both", "both, load (prepare a clean template), or measure (use an existing template)")
 	prefix := flag.String("prefix", "", "required benchmark key prefix")
 	flag.Parse()
+	if *phase != "load" && *phase != "measure" && *phase != "both" {
+		log.Fatal("-phase must be load, measure or both")
+	}
 	if *concurrency < 1 || *concurrency > 128 || *count < 1 || *count > 1000000 || *readers < 0 || *readers > 100 || *duration <= 0 || *warmup < 0 || *prefix == "" {
 		log.Fatal("supply -prefix for disposable keys, 1–128 clients, 1–1000000 keys, reads in [0,100] and a positive duration")
 	}
@@ -68,20 +72,40 @@ func main() {
 	}()
 	ctx := context.Background()
 	var wg sync.WaitGroup
-	for worker := range 16 {
-		wg.Go(func() {
-			for k := worker; k < len(keys); k += 16 {
-				// Preload can queue behind other synced writes on slow filesystems.
-				load, cancel := context.WithTimeout(ctx, 30*time.Second)
-				_, err := c.Put(load, keys[k], value)
-				cancel()
-				if err != nil {
-					log.Fatalf("preload: %v", err)
-				}
+	// The template's final key serves as a fence. A copied database must
+	// recover that exact revision before warm-up can start.
+	last := keys[len(keys)-1]
+	if *phase != "measure" {
+		put := func(key string) uint64 {
+			load, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			result, err := c.Put(load, key, value)
+			if err != nil {
+				log.Fatalf("preload: %v", err)
 			}
-		})
+			return result.Revision
+		}
+		for worker := range 16 {
+			wg.Go(func() {
+				for k := worker; k < len(keys)-1; k += 16 {
+					put(keys[k])
+				}
+			})
+		}
+		wg.Wait()
+		revision := put(last)
+		if *phase == "load" {
+			if revision != uint64(len(keys)) {
+				log.Fatalf("expected fresh template at revision %d, got %d", len(keys), revision)
+			}
+			return
+		}
+	} else {
+		result, err := c.Get(ctx, last)
+		if err != nil || result.GetRevision() != uint64(len(keys)) || !bytes.Equal(result.GetValue(), value) {
+			log.Fatalf("missing or invalid preload fence for %s: %v", last, err)
+		}
 	}
-	wg.Wait()
 	run := func(window time.Duration) (samples, float64) {
 		start := time.Now()
 		until := start.Add(window)
@@ -130,12 +154,14 @@ func main() {
 		}
 		return out, seconds
 	}
-	if s, _ := run(*warmup); s.errors > 0 {
-		log.Fatal("errors during warmup: ", s.errors)
+	warmed, _ := run(*warmup)
+	if *phase == "both" && warmed.errors > 0 {
+		log.Fatal("errors during warmup: ", warmed.errors)
 	}
 	fmt.Println("ready")
 	s, seconds := run(*duration)
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"warmup_errors": warmed.errors, "warmup_unknown": warmed.unknown,
 		"completed_per_second": float64(len(s.get)+len(s.put)) / seconds,
 		"get":                  summarize(s.get), "put": summarize(s.put), "errors": s.errors, "unknown": s.unknown,
 		"seconds": seconds, "seed": *seed, "clients": *concurrency, "reads": *readers, "keys": *count,
