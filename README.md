@@ -2,7 +2,7 @@
 
 [![Go checks](https://github.com/satyaorz/stratadb/actions/workflows/ci.yml/badge.svg)](https://github.com/satyaorz/stratadb/actions/workflows/ci.yml)
 
-StrataDB is a Go key-value database with two experiments you can run locally. The three-node Raft cluster demonstrates leader failover. The standalone LSM engine demonstrates how a database moves writes from memory to sorted files and recovers after a crash.
+StrataDB is a Go key-value database with revision-based compare-and-swap, a gRPC API and a three-voter Raft mode. Each server can keep values in a map or flush them to sorted tables with an LSM tree. Run a local cluster, kill its leader during writes and check which revisions survived.
 
 [Code walkthrough](docs/walkthrough.md) · [Design](docs/design.md) · [Measurements](docs/benchmarks.md) · [Project checklist](PLAN.md)
 
@@ -24,6 +24,7 @@ Use Linux, Go 1.26 or later, Make and Python 3. Cluster mode needs `/proc/self/f
 make demo-single   # race two writers, restart, read the winner
 make demo-lsm      # compact sorted tables and recover the next update from the WAL
 make demo          # kill the leader during writes and verify recovery
+make demo-raft-lsm # repeat with LSM tables on all three voters
 make check         # formatting, module checks, Go vet and race tests
 ```
 
@@ -70,7 +71,16 @@ The default standalone server keeps live values in a map and syncs writes to a l
 bin/stratad -engine lsm -data data-lsm -flush-bytes 4194304
 ```
 
-The same CLI and Go client work with both engines. Keep using the same engine when reopening a directory. There is no automatic migration. Run `make demo-lsm` to see compaction happen after five mutations in a temporary directory. See the [storage walkthrough](docs/lsm.md) for the file format, crash tests and Bloom filter experiment.
+The same CLI and Go client work with both engines. Keep the same engine when reopening a **standalone** directory. A **Raft voter** can switch engines on restart because both use the same Raft log and snapshot format.
+
+| Deployment | What survives restart | Try it |
+| --- | --- | --- |
+| Standalone map | Synced command log | `make demo-single` |
+| Standalone LSM | Manifest, sorted tables and active log | `make demo-lsm` |
+| Raft with maps | Replicated log and snapshots | `make demo` |
+| Raft with LSM | Replicated log and snapshots, with local tables rebuilt during recovery | `make demo-raft-lsm` |
+
+See the [storage walkthrough](docs/lsm.md) for the file format, crash tests and Bloom filter experiment.
 
 On restart, a directory with a `MODE` marker must still contain the engine’s files. If startup reports a missing WAL, manifest or Raft database, preserve the directory and check the data path and volume mount before restoring from a known good copy. An entirely empty directory looks like a first start.
 
@@ -83,13 +93,11 @@ On restart, a directory with a `MODE` marker must still contain the engine’s f
                   /                              \
              standalone                     three voters
          local synced WAL                 Raft majority commit
-           /          \                           |
-     memory map     memtable                replicated map
-                       |
-              sorted tables on disk
+           /          \                      /        \
+     memory map     LSM tree            memory map    LSM tree
 ```
 
-All three configurations share revision and compare-and-swap rules. Cluster mode uses [HashiCorp Raft](https://github.com/hashicorp/raft) for consensus and [raft-boltdb](https://github.com/hashicorp/raft-boltdb) for persistent Raft state. Cluster reads go through the replicated log. This keeps the consistency model simple and increases read latency and log traffic.
+All four configurations share revision and compare-and-swap rules. Cluster mode uses [HashiCorp Raft](https://github.com/hashicorp/raft) for consensus and [raft-boltdb](https://github.com/hashicorp/raft-boltdb) for persistent Raft state. Cluster reads go through the replicated log. This keeps the consistency model simple and increases read latency and log traffic.
 
 StrataDB implements the revision and CAS semantics, WAL format, snapshot codec, Raft adapter, client, CLI, test controller and benchmark driver. [Porcupine](https://github.com/anishathalye/porcupine) checks complete concurrent histories against an independent specification.
 
@@ -105,19 +113,21 @@ docker compose exec c /strata -addr c:7400 get deploy/api
 docker compose down
 ```
 
-Keep all three named volumes across restarts. Only node a bootstraps an empty cluster. Losing its volume while other replicas still have state requires operator recovery. The fixed group can continue after one node fails. A sole remaining node cannot commit new commands.
+Use `STRATA_ENGINE=lsm make compose` to start all three voters with LSM tables. The default is `memory`. Keep all three named volumes across restarts. Only node a bootstraps an empty cluster. Losing its volume while other replicas still have state requires operator recovery. The fixed group can continue after one node fails. A sole remaining node cannot commit new commands.
 
 ## Verification
 
 | Command | What it checks |
 | --- | --- |
-| `make verify-traces` | Recompute the three saved failover results offline |
+| `make verify-traces` | Recompute the saved failover results offline |
 | `make smoke-cluster` | Requests through every seed, replacement leader and quorum loss |
 | `make test-faults` | Repeated partition, missed snapshot, response loss, history and process tests |
 | `make bench` | Short workload matrix on temporary storage |
 | `make bench-disk` | Small, synced workload on the project filesystem |
+| `make bench-preview` | Short disk trials using the full 10,000-key preload in all four configurations |
+| `make bench-engines` | 108 sequential, one-minute disk trials plus warm-up and startup |
 | `make generate` | Regenerate RPC bindings using protoc and pinned Go plugins |
 
 ## Scope
 
-Local development on trusted networks only. The service has no authentication or encryption. Use a dedicated directory per node. The default standalone engine keeps the keyspace in memory and its WAL grows with writes. The LSM engine rotates logs but pauses requests during compaction. Raft nodes keep the keyspace in memory and compact the replicated log after snapshots. Tests cover process crashes and simulated partitions on one host. Hardware failure, disk loss and cross-region operation are outside these experiments.
+Local development on trusted networks only. The service has no authentication or encryption. Use a dedicated directory per node. The default standalone engine keeps the keyspace in memory and its WAL grows with writes. Standalone LSM rotates its WAL. Both LSM modes pause during compaction. Raft snapshots still require memory proportional to the live keyspace, including on LSM voters. Tests cover process crashes and simulated partitions on one host. Hardware failure, disk loss and cross-region operation are outside these experiments.

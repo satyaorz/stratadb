@@ -60,6 +60,8 @@ Use a fixed group of three voters. Integrate [HashiCorp Raft](https://pkg.go.dev
 
 **Recovery rule.** In cluster mode the snapshot and committed Raft log determine application state. Start from a fresh state, restore the latest usable snapshot and let Raft apply the committed suffix. Never replay the standalone WAL in this mode. A Raft index and an application revision count different things.
 
+A voter selects its local engine at startup. The map and [LSM replica](../internal/lsm/replica.go) apply the same command encoding and produce interchangeable snapshots. The LSM replica flushes committed writes to disposable tables. If local storage fails during a committed mutation, the process stops. Continuing past that command could diverge from the other voters. Restart the voter from its original Raft directory after correcting the storage fault.
+
 Snapshots contain a format version, the global revision and each live key's bytes and revision. Capture a consistent, immutable view. Encode it in deterministic key order, verify integrity on restore and replace the whole previous state. [Raft can persist a snapshot concurrently with later updates](https://github.com/hashicorp/raft/blob/main/fsm.go), so a snapshot must never share mutable data with those updates.
 
 ## Data directory ownership
@@ -97,4 +99,4 @@ The first release covers a single replicated group and point operations. Defer s
 | `client`, `cmd/strata`, `cmd/stratad` | Go client, CLI and server startup |
 | `internal/cluster` | Raft adapter, snapshots, bootstrap and status |
 | `test/cluster`, `cmd/stratabench` | Process control, history checks, failure injection and workload generation |
-| `internal/lsm` | Standalone LSM engine, table codec, compaction and manifest |
+| `internal/lsm` | Shared LSM tree, table codec, compaction, standalone manifest and disposable Raft tables |

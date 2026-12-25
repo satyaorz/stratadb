@@ -59,3 +59,9 @@ The [history checker](../test/cluster/history_test.go) considers possible legal 
 ## 5. Follow a deletion onto disk
 
 Run `make demo-lsm`. Predict what a lookup will return after a deletion, after a full merge and after restart. Follow [the LSM walkthrough](lsm.md) to see when the engine can safely discard the deletion marker and how the manifest selects the correct WAL.
+
+## 6. Switch engines during recovery
+
+Run `go test -race -v ./test/cluster -run TestSwitchEngine`. One follower switches to LSM, receives more writes, snapshots its state and restarts with the map engine. Follow [the snapshot codec](../internal/kv/snapshot.go) and [the replica restore path](../internal/lsm/replica.go). The final CAS still expects the key's original revision, even though the cluster has processed other writes in between.
+
+Try explaining why loading a standalone WAL alongside Raft recovery could apply an increment twice. Then trace how `Replica.Capture` keeps later compaction from changing an in-flight snapshot.

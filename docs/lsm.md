@@ -1,4 +1,4 @@
-# Inside the standalone LSM engine
+# Inside the LSM engine
 
 Start with `make demo-lsm`. The demo uses a one-byte threshold so each successful change flushes immediately. Normal use defaults to 4 MiB of encoded WAL bytes per flush. Use a dedicated directory and the same `-engine lsm` flag on restart.
 
@@ -25,7 +25,7 @@ The [table format](../internal/lsm/table.go) starts with `SST1`. Each block cont
 
 The engine scans live tables at startup to validate them and rebuild the sparse index and Bloom filter. This trades startup time for a simple file format. Each table retains one index entry per block and approximately ten filter bits per key.
 
-## Crash recovery
+## Standalone crash recovery
 
 The [manifest](../internal/lsm/manifest.go) identifies the live tables, their byte sizes, record counts and SHA-256 digests, the revision covered by those tables, and exactly one WAL generation. Even a fully deleted database retains its revision counter.
 
@@ -38,6 +38,21 @@ The per-table digest catches a substituted file even when its length, record cou
 
 Before the switch, the old WAL contains the batch. After the switch, the table contains it and the new WAL starts empty. A failed publication stops the engine until recovery. The controller tests abrupt process exits at eight boundaries for both incremental flush and compaction. This does not simulate hardware failure or a device ignoring sync.
 
+## LSM on a Raft voter
+
+Run `make demo-raft-lsm`. Each voter uses a one-byte threshold to force table creation during the short demo. Normal operation uses 4 MiB. In cluster mode the byte counter includes the encoded successful mutations. In standalone mode it also includes the WAL frame headers and checksums.
+
+[Replica.Apply](../internal/lsm/replica.go) receives commands that Raft has already committed. It uses the same lookup, revision, merge and table code as the standalone tree. For each flush the replica opens a temporary file under its locked data directory, immediately unlinks it and keeps its descriptor. The operating system reclaims the table on close or process exit. There is no second recovery log to reconcile.
+
+For example, a voter might stop after applying Raft index 400 with its last snapshot at index 300. On restart it restores that snapshot, then applies the committed suffix in order. It reconstructs every key's revision and the global revision even when a snapshot contains no live keys. Raft indexes can advance on reads and failed compare-and-swap requests, which leave the global revision unchanged.
+
+Capturing a snapshot merges all inputs and copies live values while holding the engine lock. The resulting view can be encoded concurrently with compaction. Restore checks the snapshot and prepares a replacement table before switching views. This costs memory proportional to live data at snapshot time. A local I/O failure during a committed mutation stops the voter so it cannot continue with a divergent state.
+
+```sh
+go test -race ./test/cluster -run 'TestSwitchEngine|TestSnapshotCatchup|TestConcurrentHistory'
+go test -race ./internal/lsm -run TestReplica
+```
+
 ## Costs and experiments
 
 The fifth flush performs a [streaming merge](../internal/lsm/merge.go) across four tables and the memtable. It keeps one block per disk input and chooses the highest revision for each key. Since the merge covers all old files, it can omit tombstones. The tradeoff is write amplification and a pause for concurrent requests while the writer holds the lock. Large datasets also need space for both old and new files during publication.
@@ -48,4 +63,4 @@ go test -v ./internal/lsm -run TestCrashPublication
 go test ./internal/lsm -run TestIndexAndFilter -v -bench BenchmarkMissingKey -benchmem
 ```
 
-See the [measured Bloom filter results](benchmarks.md#lsm-missing-key-lookups). The Raft cluster continues using its own log, snapshots and in-memory map.
+See the [measured Bloom filter results](benchmarks.md#lsm-missing-key-lookups).
