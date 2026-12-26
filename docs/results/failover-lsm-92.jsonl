@@ -1,0 +1,37 @@
+{"seed": 92, "engine": "lsm", "leader": 0, "time_ns": 1273231424}
+{"id": "initial", "args": ["set", "deploy/api", "v41"], "call_ns": 1285738418, "return_ns": 1306695172, "code": 0, "reply": "revision=1", "error": ""}
+{"id": "v42", "args": ["cas", "deploy/api", "--if-revision", "1", "--value", "v42"], "call_ns": 1309813871, "return_ns": 1323452019, "code": 3, "reply": "applied=false current_revision=2", "error": ""}
+{"id": "v40", "args": ["cas", "deploy/api", "--if-revision", "1", "--value", "v40"], "call_ns": 1310091067, "return_ns": 1323294455, "code": 0, "reply": "applied=true revision=2", "error": ""}
+{"id": 0, "args": ["set", "batch/0", "2217019236"], "call_ns": 1323772769, "return_ns": 1339619428, "code": 0, "reply": "revision=3", "error": ""}
+{"id": 1, "args": ["set", "batch/1", "2426290272"], "call_ns": 1339833730, "return_ns": 1351745932, "code": 0, "reply": "revision=4", "error": ""}
+{"id": 2, "args": ["set", "batch/2", "2362602208"], "call_ns": 1352034057, "return_ns": 1366733125, "code": 0, "reply": "revision=5", "error": ""}
+{"id": 3, "args": ["set", "batch/3", "2397194955"], "call_ns": 1366975602, "return_ns": 1380559104, "code": 0, "reply": "revision=6", "error": ""}
+{"id": 4, "args": ["set", "batch/4", "3401539448"], "call_ns": 1380773931, "return_ns": 1391892756, "code": 0, "reply": "revision=7", "error": ""}
+{"id": 5, "args": ["set", "batch/5", "2529092035"], "call_ns": 1394408036, "return_ns": 1407993578, "code": 0, "reply": "revision=8", "error": ""}
+{"kill": 0, "time_ns": 1415507532}
+{"id": 6, "args": ["set", "batch/6", "1142213244"], "call_ns": 1408214152, "return_ns": 1420003811, "code": 1, "reply": "", "error": "mutation outcome unknown: rpc error: code = Unavailable desc = error reading from server: EOF"}
+{"id": 7, "args": ["set", "batch/7", "4152704136"], "call_ns": 1420205565, "return_ns": 1879325646, "code": 1, "reply": "", "error": "no reachable leader: context deadline exceeded"}
+{"id": 8, "args": ["set", "batch/8", "3768203223"], "call_ns": 1879527688, "return_ns": 2353617036, "code": 1, "reply": "", "error": "no reachable leader: context deadline exceeded"}
+{"id": 9, "args": ["set", "batch/9", "2888840059"], "call_ns": 2353873903, "return_ns": 2816873945, "code": 1, "reply": "", "error": "no reachable leader: context deadline exceeded"}
+{"id": 10, "args": ["set", "batch/10", "3273691053"], "call_ns": 2817098352, "return_ns": 3287856821, "code": 1, "reply": "", "error": "no reachable leader: context deadline exceeded"}
+{"id": 11, "args": ["set", "batch/11", "3473791831"], "call_ns": 3288093180, "return_ns": 3752815624, "code": 1, "reply": "", "error": "no reachable leader: context deadline exceeded"}
+{"id": 12, "args": ["set", "batch/12", "405732012"], "call_ns": 3753023250, "return_ns": 3808948634, "code": 0, "reply": "revision=9", "error": ""}
+{"id": 13, "args": ["set", "batch/13", "2449311728"], "call_ns": 3809223325, "return_ns": 3861541985, "code": 0, "reply": "revision=10", "error": ""}
+{"id": 14, "args": ["set", "batch/14", "2244846858"], "call_ns": 3861742963, "return_ns": 3919252067, "code": 0, "reply": "revision=11", "error": ""}
+{"id": 15, "args": ["set", "batch/15", "2025065661"], "call_ns": 3919570754, "return_ns": 3971989454, "code": 0, "reply": "revision=12", "error": ""}
+{"id": 16, "args": ["set", "batch/16", "682450337"], "call_ns": 3972198560, "return_ns": 4027758668, "code": 0, "reply": "revision=13", "error": ""}
+{"leader": 1, "time_ns": 4041166650, "recovery_ms": 2393.441102}
+{"id": "winner", "args": ["get", "deploy/api"], "call_ns": 4041305827, "return_ns": 4096007452, "code": 0, "reply": "value=v40 revision=2", "error": ""}
+{"id": "read-batch/0", "args": ["get", "batch/0"], "call_ns": 4096136463, "return_ns": 4149303982, "code": 0, "reply": "value=2217019236 revision=3", "error": ""}
+{"id": "read-batch/1", "args": ["get", "batch/1"], "call_ns": 4149390055, "return_ns": 4200471650, "code": 0, "reply": "value=2426290272 revision=4", "error": ""}
+{"id": "read-batch/2", "args": ["get", "batch/2"], "call_ns": 4200568144, "return_ns": 4253277832, "code": 0, "reply": "value=2362602208 revision=5", "error": ""}
+{"id": "read-batch/3", "args": ["get", "batch/3"], "call_ns": 4253412497, "return_ns": 4304647701, "code": 0, "reply": "value=2397194955 revision=6", "error": ""}
+{"id": "read-batch/4", "args": ["get", "batch/4"], "call_ns": 4304747722, "return_ns": 4381590485, "code": 0, "reply": "value=3401539448 revision=7", "error": ""}
+{"id": "read-batch/5", "args": ["get", "batch/5"], "call_ns": 4381673028, "return_ns": 4433684935, "code": 0, "reply": "value=2529092035 revision=8", "error": ""}
+{"id": "read-batch/12", "args": ["get", "batch/12"], "call_ns": 4433791224, "return_ns": 4491648886, "code": 0, "reply": "value=405732012 revision=9", "error": ""}
+{"id": "read-batch/13", "args": ["get", "batch/13"], "call_ns": 4494189995, "return_ns": 4552819623, "code": 0, "reply": "value=2449311728 revision=10", "error": ""}
+{"id": "read-batch/14", "args": ["get", "batch/14"], "call_ns": 4552901323, "return_ns": 4603176100, "code": 0, "reply": "value=2244846858 revision=11", "error": ""}
+{"id": "read-batch/15", "args": ["get", "batch/15"], "call_ns": 4603268261, "return_ns": 4657514137, "code": 0, "reply": "value=2025065661 revision=12", "error": ""}
+{"id": "read-batch/16", "args": ["get", "batch/16"], "call_ns": 4657597989, "return_ns": 4712184301, "code": 0, "reply": "value=682450337 revision=13", "error": ""}
+{"id": "marker", "args": ["set", "end", "done"], "call_ns": 4720830249, "return_ns": 4773361949, "code": 0, "reply": "revision=14", "error": ""}
+{"marker_index": 30, "digests": ["759b3a5e8849f9ad8bf04c3c421fb9978e77adeaafaabd64db2ec4fbf16ecd67", "759b3a5e8849f9ad8bf04c3c421fb9978e77adeaafaabd64db2ec4fbf16ecd67", "759b3a5e8849f9ad8bf04c3c421fb9978e77adeaafaabd64db2ec4fbf16ecd67"], "verified": 11, "unknown": [6], "unavailable": [7, 8, 9, 10, 11]}

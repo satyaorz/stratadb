@@ -123,6 +123,16 @@ def measure(group, seconds, warmup, clients, reads, seed, keys, preloaded):
                 proc.kill()
 
 
+def run_trial(group, output, metadata, **workload):
+    with group:
+        row = measure(group, **workload)
+        # Save a finished measurement even if process cleanup times out.
+        row.update(metadata)
+        print(json.dumps(row), file=output, flush=True)
+        os.fsync(output.fileno())
+        return row
+
+
 def cases(engines, runs):
     return [(engine, nodes, clients, reads, seed)
             for seed, nodes, clients, reads, engine in
@@ -177,8 +187,8 @@ def main():
     result = args.resume or directory / f"matrix-{time.time_ns()}.jsonl"
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"]))
-    settings = dict(commit=commit, dirty=dirty, filesystem=storage, duration_seconds=seconds,
-                    warmup_seconds=warmup, keys=keys, value_bytes=256)
+    metadata = dict(commit=commit, dirty=dirty, filesystem=storage)
+    settings = dict(metadata, duration_seconds=seconds, warmup_seconds=warmup, keys=keys, value_bytes=256)
     done = completed(result, trials, settings) if args.resume else set()
     print("Storage filesystem", storage, "| saving to", result, flush=True)
     templates = {}
@@ -194,11 +204,8 @@ def main():
             with tempfile.TemporaryDirectory(dir=data) as root:
                 group = (clone(templates[engine, nodes], root) if preloaded else
                          Group(root, nodes, engine=engine, flush_bytes=FLUSH_BYTES))
-                with group:
-                    row = measure(group, seconds, warmup, clients, reads, seed, keys, preloaded)
-            row.update(commit=commit, dirty=dirty, filesystem=storage)
-            print(json.dumps(row), file=out, flush=True)
-            os.fsync(out.fileno())
+                row = run_trial(group, out, metadata, seconds=seconds, warmup=warmup, clients=clients,
+                                reads=reads, seed=seed, keys=keys, preloaded=preloaded)
             print(f"{i}/{len(trials)} {engine} {nodes} nodes {clients} workers {reads}% reads "
                   f"{row['completed_per_second']:.0f} ops/s {row['errors']} errors "
                   f"{row['unknown']} unknown, {row['warmup_errors']} warmup errors", flush=True)

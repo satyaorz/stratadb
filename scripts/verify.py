@@ -37,6 +37,8 @@ def timed(event, after):
 
 def verify(events):
     start, initial, first, second, *rest, summary = events
+    engine = start.get("engine", "memory")  # original map-only timelines omit this field
+    check(engine in ("memory", "lsm"), "unexpected storage engine")
     check(initial["id"] == "initial" and timed(initial, start["time_ns"]), "invalid initial timing")
     check(initial["args"] == ["set", "deploy/api", "v41"] and revision(initial) == 1,
           "unexpected initial deployment")
@@ -123,7 +125,7 @@ def verify(events):
         index, value = next(iter(unknown.items()))
         entries[f"batch/{index}"] = (value, gaps.pop())
     check(summary["digests"] == [state_digest(entries, final)] * 3, "snapshot digest mismatch")
-    return (f"seed {start['seed']} | {len(acknowledged)} verified writes | "
+    return (f"{engine} seed {start['seed']} | {len(acknowledged)} verified writes | "
             f"{len(unknown)} unknown | {recovery:.1f} ms recovery | 3 matching replicas")
 
 

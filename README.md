@@ -6,6 +6,10 @@ StrataDB is a Go key-value database with revision-based compare-and-swap, a gRPC
 
 [Code walkthrough](docs/walkthrough.md) · [Design](docs/design.md) · [Measurements](docs/benchmarks.md) · [Project checklist](PLAN.md)
 
+## Measured on one host
+
+[108 disk trials](docs/benchmarks.md#full-disk-matrix) compared four configurations across client counts and read/write mixes. The driver recorded 4,477,675 successful operations and 935 errors during measurement, including 787 writes with unknown outcomes. [Inspect the results by workload](docs/results/full.md) or run `make verify-matrix` to check the published table offline.
+
 ## Check a failover in seconds
 
 Run the saved experiments through an independent verifier with Python 3.8+ and no servers or dependencies.
@@ -119,6 +123,7 @@ Use `STRATA_ENGINE=lsm make compose` to start all three voters with LSM tables. 
 
 | Command | What it checks |
 | --- | --- |
+| `make verify-matrix` | Check 108 measured trials and regenerate the comparison in memory |
 | `make verify-traces` | Recompute the saved failover results offline |
 | `make smoke-cluster` | Requests through every seed, replacement leader and quorum loss |
 | `make test-faults` | Repeated partition, missed snapshot, response loss, history and process tests |

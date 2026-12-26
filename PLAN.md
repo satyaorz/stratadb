@@ -2,7 +2,7 @@
 
 [Quickstart](README.md) · [Design and operation rules](docs/design.md)
 
-The core server, workloads and demos are implemented. The full-duration disk matrix is still open. See the [measured results](docs/benchmarks.md). For learning, revisit the milestones in order and answer each question before reading the implementation.
+All seven milestones and the LSM extension are complete. The [108 disk trials](docs/benchmarks.md#full-disk-matrix) include errors and uncertain writes. Run `make verify-matrix` to check the results offline. For learning, revisit the milestones in order and answer each question before reading the implementation.
 
 ## M1
 
@@ -107,7 +107,7 @@ For the first coding session, use these checks in order against one fresh store.
 ### Publish measured results
 
 - [x] **7.1** Build a repeatable benchmark client. Collect completed operations per second, client-observed p50/p95/p99 latency by operation, errors, unknown outcomes, CPU, resident memory and log growth. Instrument leader changes and snapshots.
-- [ ] **7.2** Compare standalone mode and three local voters on the same machine and commit, with sync enabled. Start with 10,000 preloaded keys, 256-byte values, a uniform key distribution and 1, 8 and 32 clients. Run a 95% read mix, a 50% read mix and pure writes. Use fixed seeds, 10 seconds of warm-up, 60 seconds of measurement and three repetitions. Bound disk use and clean up benchmark-owned data between trials.
+- [x] **7.2** Compare standalone mode and three local voters on the same machine and commit, with sync enabled. Start with 10,000 preloaded keys, 256-byte values, a uniform key distribution and 1, 8 and 32 clients. Run a 95% read mix, a 50% read mix and pure writes. Use fixed seeds, 10 seconds of warm-up, 60 seconds of measurement and three repetitions. Bound disk use and clean up benchmark-owned data between trials.
 - [x] **7.3** Separately repeat leader failure during continuous writes. Measure the time from killing the leader to the first acknowledged write **issued after the kill**. Report the distribution, retry policy and stalled requests alongside steady-state results.
 - [x] **7.4** Use a Go CPU or heap profile to choose one optimization. Change one variable, rerun correctness checks and compare before and after, including any regressions.
 - [x] **7.5** Publish a quickstart, diagram, short demo recording, benchmark command, machine specifications, Go version, commit, raw results and limitations. Credit the Raft library and identify the original Go code. Use measured numbers in the résumé.
@@ -118,13 +118,13 @@ For the first coding session, use these checks in order against one fresh store.
 
 ## Storage engine extension
 
-The standalone engine is available through `-engine lsm`. See the [walkthrough](docs/lsm.md) and [measurement notes](docs/benchmarks.md#lsm-missing-key-lookups).
+Both standalone servers and Raft voters accept `-engine lsm`. See the [walkthrough](docs/lsm.md) and [measurement notes](docs/benchmarks.md#lsm-missing-key-lookups).
 
 - [x] **Sorted tables.** Bound the active write buffer by encoded WAL bytes. Store revisions, checksums, deletion markers and sparse block indexes. Compare random operation sequences against the M1 map.
 - [x] **Crash-safe publication.** Record active tables, the global revision and the live WAL generation in a manifest. Test process exits during publication and file retirement.
 - [x] **Compaction.** Merge every table with the incoming batch. Keep deletion markers until older versions are covered. Check deletion, compaction and restart together.
 - [x] **Bloom filters.** Measure missing-key lookups with filters on and off. Count block reads, verify every inserted key and report false positives.
-- [ ] **Optional cluster integration.** Keep Raft snapshots and its log as the recovery authority. Treat local tables as rebuildable state, then rerun M5–M7 against both engines.
+- [x] **Cluster integration.** Keep Raft snapshots and its log as the recovery authority. Treat local tables as rebuildable state, then rerun M5–M7 against both engines.
 
 ## Working with AI
 

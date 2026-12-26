@@ -13,6 +13,14 @@ class TimelineTest(unittest.TestCase):
     def test_lost_reply_is_not_a_confirmation(self):
         self.assertIn("12 verified writes | 1 unknown", verify(self.events))
 
+    def test_engine_label(self):
+        self.assertTrue(verify(self.events).startswith("memory seed"))
+        self.events[0]["engine"] = "lsm"
+        self.assertTrue(verify(self.events).startswith("lsm seed"))
+        self.events[0]["engine"] = "typo"
+        with self.assertRaisesRegex(ValueError, "storage engine"):
+            verify(self.events)
+
     def test_two_cas_winners(self):
         self.events[2].update(code=0, reply="applied=true revision=2")
         with self.assertRaisesRegex(ValueError, "one successful CAS"):

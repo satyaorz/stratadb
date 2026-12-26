@@ -51,9 +51,10 @@ class Group:
         p.stdout.close()
 
     def kill(self, i):
-        p = self.nodes.pop(i)
+        p = self.nodes[i]
         p.kill()
         p.wait(timeout=5)
+        del self.nodes[i]
 
     def cli(self, *args, seed=None, timeout="4s", success=True):
         p = subprocess.run(["bin/strata", "-addr", seed or self.seeds, "-timeout", timeout, *args],
@@ -80,8 +81,19 @@ class Group:
             raise
 
     def close(self):
-        for i in list(self.nodes):
-            self.kill(i)
+        # Signal every process before waiting. A server blocked on disk
+        # teardown must not leave its peers running in a deleted directory.
+        for p in self.nodes.values():
+            p.kill()
+        failure = None
+        for i, p in list(self.nodes.items()):
+            try:
+                p.wait(timeout=30)
+                del self.nodes[i]
+            except subprocess.TimeoutExpired as exc:
+                failure = exc
+        if failure is not None:
+            raise failure
 
     def __exit__(self, exc, *_):
         self.close()

@@ -1,4 +1,4 @@
-.PHONY: check test fmt verify-traces
+.PHONY: check test fmt verify-traces verify-matrix
 
 fmt:
 	gofmt -w $$(find . -name '*.go')
@@ -9,7 +9,10 @@ test:
 verify-traces:
 	python3 scripts/verify.py docs/results/failover-*.jsonl
 
-check: verify-traces
+verify-matrix:
+	python3 scripts/report.py docs/results/full.jsonl --check docs/results/full.md
+
+check: verify-traces verify-matrix
 	python3 -m unittest discover -s scripts -p 'test_*.py'
 	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then echo "Run make fmt for $$files"; exit 1; fi
 	go mod verify
